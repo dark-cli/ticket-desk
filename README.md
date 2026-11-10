@@ -1,0 +1,32 @@
+# Ticket Desk
+
+A virtual receipt printer and desk for one person working with AI agents. Agents print tickets; they arrive with a printing sound and a notification. You crumple them into the trash or keep them on your desk, and you can comment on one for the agent to read.
+
+Local only: the server binds to 127.0.0.1, with no login and no outside services. Python standard library, one HTML page, SQLite in `data/` (git-ignored).
+
+**Open:** http://127.0.0.1:4747 and click "Switch on sound and notifications" once.
+
+## Run
+
+It runs as a systemd user service:
+
+    systemctl --user status ticket-desk
+    systemctl --user restart ticket-desk
+
+To install it on a new machine, copy `ticket-desk.service` to `~/.config/systemd/user/` and run `systemctl --user enable --now ticket-desk`.
+
+By hand: `python3 server.py`. `TICKET_DESK_PORT` and `TICKET_DESK_DATA` change the port and the data folder. The CLI's `TICKET_DESK_URL` points it at another port.
+
+## CLI: `bin/ticket`
+
+    ticket print KIND "Title" "Line" "Line"... [--from NAME]   # KIND: URGENT, ASK, DONE, FYI; prints the id
+    ticket inbox [--from NAME]                                 # the owner's unhandled comments, with their tickets
+    ticket inbox --wait [--from NAME]                          # block until a comment arrives, print it, exit
+    ticket reply ID "text"                                     # answer on the ticket, marks its comments handled
+    ticket ack ID                                              # mark its comments handled, no reply
+
+`inbox --from NAME` keeps to tickets printed with that `--from` name. The command exits non-zero with a clear message if the server isn't running.
+
+## On the page
+
+Drag a ticket anywhere on the desk, or into the bin. Click a ticket to bring it to the front and comment (Ctrl+Enter sends). Every action also has a button. On a phone, drag by the ticket's header. Click the bin to restore tickets or delete them for good.

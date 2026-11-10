@@ -1,0 +1,10 @@
+[Unit]
+Description=Ticket Desk, a virtual receipt printer for AI agents
+
+[Service]
+ExecStart=/usr/bin/python3 /home/max/dev/ticket-desk/server.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

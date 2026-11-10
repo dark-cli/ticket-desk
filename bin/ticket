@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""ticket: print to the Ticket Desk and read the owner's comments."""
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+
+BASE = os.environ.get("TICKET_DESK_URL", "http://127.0.0.1:4747").rstrip("/")
+LONG_POLL = 30
+KINDS = ("URGENT", "ASK", "DONE", "FYI")
+# The desk is on this machine: never send it through a proxy from the environment.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+USAGE = """usage:
+  ticket print KIND "Title" ["Line" ...] [--from NAME]   KIND: URGENT, ASK, DONE or FYI; prints the id
+  ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
+  ticket reply ID "text"                                 answer on the ticket; marks its comments handled
+  ticket ack ID                                          mark its comments handled with no reply
+
+--from on inbox: only tickets printed with that --from name.
+--wait: block until a comment arrives, print it and exit."""
+
+
+def fail(message, code=1):
+    print(f"ticket: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def call(method, path, body=None, timeout=10):
+    data = None if body is None else json.dumps(body).encode()
+    headers = {} if body is None else {"Content-Type": "application/json"}
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+    try:
+        with OPENER.open(request, timeout=timeout) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.load(e).get("error", str(e))
+        except ValueError:
+            detail = str(e)
+        fail(detail)
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        fail(
+            f"the Ticket Desk server isn't responding at {BASE} ({getattr(e, 'reason', e)}).\n"
+            "Start it with: systemctl --user start ticket-desk"
+        )
+
+
+def take_option(args, name):
+    """Removes `name VALUE` or `name=VALUE` from args; everything after `--` is left alone."""
+    end = args.index("--") if "--" in args else len(args)
+    for i, arg in enumerate(args[:end]):
+        if arg == name:
+            if i + 1 >= end:
+                fail(f"{name} needs a value", 2)
+            value = args[i + 1]
+            del args[i : i + 2]
+            return value
+        if arg.startswith(name + "="):
+            del args[i]
+            return arg[len(name) + 1 :]
+    return None
+
+
+def take_flag(args, name):
+    end = args.index("--") if "--" in args else len(args)
+    if name in args[:end]:
+        args.remove(name)
+        return True
+    return False
+
+
+def only_positional(args):
+    if "--" in args:
+        i = args.index("--")
+        head, tail = args[:i], args[i + 1 :]
+    else:
+        head, tail = args, []
+    for arg in head:
+        if arg.startswith("--"):
+            fail(f"unknown option {arg}\n{USAGE}", 2)
+    return head + tail
+
+
+def ticket_id(text):
+    digits = text.lstrip("#")
+    if not digits.isdecimal():
+        fail(f"{text!r} isn't a ticket id", 2)
+    return int(digits)
+
+
+def local_time(iso):
+    return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def show_ticket(ticket):
+    number = ticket["id"]
+    pending = [c for c in ticket["comments"] if c["author"] == "owner" and not c["handled"]]
+    bar = "=" * 72
+    print(bar)
+    print(f"THE OWNER COMMENTED ON TICKET #{number} ({len(pending)} new)")
+    print(bar)
+    for comment in pending:
+        print(f"WRITTEN BY THE OWNER, {local_time(comment['createdAt'])}:")
+        for line in comment["text"].split("\n"):
+            print(f"  > {line}")
+    print()
+    print(f"--- the ticket it is about: #{number} [{ticket['kind']}] printed {local_time(ticket['createdAt'])}"
+          + (f" by {ticket['from']}" if ticket["from"] else "")
+          + f", now in: {ticket['state']} ---")
+    print(ticket["title"])
+    for line in ticket["lines"]:
+        print(line)
+    earlier = [c for c in ticket["comments"] if c not in pending]
+    if earlier:
+        print()
+        print("--- earlier in this thread ---")
+        for comment in earlier:
+            who = "OWNER" if comment["author"] == "owner" else "AGENT"
+            print(f"[{who} {local_time(comment['createdAt'])}] " + comment["text"].replace("\n", "\n    "))
+    print()
+    print(f'Answer: ticket reply {number} "text"   Or with no reply: ticket ack {number}')
+    print()
+
+
+def cmd_print(args):
+    sender = take_option(args, "--from")
+    args = only_positional(args)
+    if len(args) < 2:
+        fail(f"print needs a KIND and a title\n{USAGE}", 2)
+    kind = args[0].upper()
+    if kind not in KINDS:
+        fail(f"KIND must be one of {', '.join(KINDS)}, not {args[0]!r}", 2)
+    ticket = call("POST", "/api/tickets", {"kind": kind, "title": args[1], "lines": args[2:], "from": sender or ""})
+    print(ticket["id"])
+
+
+def cmd_inbox(args):
+    wait = take_flag(args, "--wait")
+    sender = take_option(args, "--from")
+    if only_positional(args):
+        fail(f"inbox takes no other arguments\n{USAGE}", 2)
+    query = {"from": sender} if sender else {}
+    if wait:
+        query["wait"] = LONG_POLL
+    path = "/api/inbox?" + urllib.parse.urlencode(query)
+    while True:
+        found = call("GET", path, timeout=LONG_POLL + 15)
+        if found or not wait:
+            break
+    if not found:
+        print("No new comments.")
+    for ticket in found:
+        show_ticket(ticket)
+
+
+def cmd_reply(args):
+    args = only_positional(args)
+    if len(args) != 2:
+        fail(f'reply needs an ID and one quoted text\n{USAGE}', 2)
+    number = ticket_id(args[0])
+    call("POST", f"/api/tickets/{number}/reply", {"text": args[1]})
+    print(f"Replied on ticket #{number}.")
+
+
+def cmd_ack(args):
+    args = only_positional(args)
+    if len(args) != 1:
+        fail(f"ack needs an ID\n{USAGE}", 2)
+    number = ticket_id(args[0])
+    call("POST", f"/api/tickets/{number}/ack", {})
+    print(f"Comments on ticket #{number} marked handled.")
+
+
+COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack}
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(USAGE)
+        return
+    command = COMMANDS.get(args[0])
+    if command is None:
+        fail(f"unknown command {args[0]!r}\n{USAGE}", 2)
+    try:
+        command(args[1:])
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()

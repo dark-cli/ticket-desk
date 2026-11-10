@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket Desk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fbf8ef' d='M3 0h10v14l-1.7 2-1.6-2-1.7 2-1.6-2-1.7 2L3 14z'/%3E%3Cpath stroke='%23222' d='M5 4h6M5 7h6M5 10h4'/%3E%3C/svg%3E">
+<style>
+:root {
+  --paper: #fbf8ef;
+  --ink: #1d1c19;
+  --faded: #6a665c;
+  --red: #c02318;
+  --chip: #2a2520;
+  --chip-text: #f6efe2;
+  --focus: #ffc93c;
+  --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", Menlo, Consolas, monospace;
+  --ticket-width: 272px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--mono);
+  color: var(--chip-text);
+  background-color: #59442f;
+  background-image:
+    repeating-linear-gradient(91deg, rgba(0,0,0,.07) 0 2px, transparent 2px 9px, rgba(255,255,255,.025) 9px 10px, transparent 10px 23px),
+    repeating-linear-gradient(89.4deg, rgba(0,0,0,.05) 0 1px, transparent 1px 41px);
+  min-height: 100dvh;
+}
+button, textarea { font: inherit; }
+button {
+  background: var(--chip);
+  color: var(--chip-text);
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 3px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.2;
+  min-height: 32px;
+  cursor: pointer;
+}
+button:hover { background: #3c352d; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+#app { display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: 100dvh; }
+
+/* Printer and tray */
+#station {
+  position: sticky; top: 0; height: 100dvh;
+  display: flex; flex-direction: column;
+  background: rgba(20,15,10,.42);
+  box-shadow: inset -1px 0 0 rgba(255,255,255,.07), 4px 0 18px rgba(0,0,0,.25);
+}
+#printer {
+  position: relative; z-index: 5; flex: none;
+  margin: 12px 14px 0; padding: 12px 16px 20px;
+  background: linear-gradient(#4b4b48, #2c2c2a);
+  border-radius: 10px 10px 4px 4px;
+  box-shadow: 0 6px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18);
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; letter-spacing: .22em; color: #d9d6cc;
+}
+#led { width: 9px; height: 9px; border-radius: 50%; background: #2f8f46; box-shadow: 0 0 6px #2f8f46; }
+#led.offline { background: var(--red); box-shadow: 0 0 6px var(--red); }
+#led.printing { background: var(--focus); box-shadow: 0 0 8px var(--focus); animation: blink .18s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+#printer .slot {
+  position: absolute; inset-inline: 22px; bottom: 7px; height: 5px;
+  border-radius: 3px; background: #0a0a0a;
+  box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255,255,255,.14);
+}
+#tray {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding: 0 0 90px;
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+.tray-label { flex: none; margin: 0; padding: 6px 0 8px; text-align: center; font-size: 11px; letter-spacing: .14em; color: #bfb29c; position: relative; z-index: 4; }
+
+/* Desk */
+#desk { position: relative; isolation: isolate; min-height: 100dvh; overflow: hidden; }
+#desk-empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 24px; text-align: center; font-size: 13px; color: rgba(255,255,255,.42); pointer-events: none;
+}
+#controls {
+  position: fixed; z-index: 9000; inset-block-start: 12px; inset-inline-end: 14px;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end;
+}
+#controls button.attention { background: var(--focus); color: #241a00; border-color: var(--focus); font-weight: 700; }
+#welcome {
+  position: fixed; z-index: 9500; inset-block-start: 64px; inset-inline-start: calc(340px + (100vw - 340px) / 2);
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px));
+  background: var(--paper); color: var(--ink);
+  padding: 18px 20px; border-radius: 4px; box-shadow: 0 14px 40px rgba(0,0,0,.5);
+  font-size: 13px; line-height: 1.5;
+}
+#welcome h1 { margin: 0 0 6px; font-size: 16px; }
+#welcome p { margin: 0 0 12px; }
+#welcome button { background: var(--ink); font-size: 14px; padding: 10px 14px; font-weight: 700; }
+#welcome[hidden] { display: none; }
+
+/* Trash bin */
+#bin {
+  position: fixed; z-index: 8000; inset-block-end: 16px; inset-inline-end: 18px;
+  width: 92px; height: 112px; padding: 6px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: rgba(20,15,10,.62); border-radius: 10px; font-size: 11px;
+  transition: transform .12s, background .12s;
+}
+#bin svg { width: 54px; height: 64px; }
+#bin.hot { transform: scale(1.14) rotate(-3deg); background: var(--red); }
+#bin.gulp { animation: gulp .3s ease-out; }
+@keyframes gulp { 40% { transform: scale(1.1, .9); } 70% { transform: scale(.96, 1.05); } }
+
+/* Tickets */
+.ticket {
+  width: var(--ticket-width); flex: none;
+  filter: drop-shadow(0 3px 5px rgba(0,0,0,.42));
+  color: var(--ink); cursor: grab; touch-action: auto;
+  user-select: none; -webkit-user-select: none;
+}
+#desk .ticket { position: absolute; transform: rotate(var(--tilt, 0deg)); }
+.ticket.lifted { position: fixed; z-index: 1; cursor: grabbing; transform: rotate(1.5deg) scale(1.03); filter: drop-shadow(0 12px 16px rgba(0,0,0,.5)); }
+.ticket.flash .paper { animation: flash 1.2s ease-out; }
+@keyframes flash { 0%, 40% { background-color: #ffe9a3; } }
+.paper {
+  background: var(--paper);
+  padding: 20px 18px 24px;
+  font-size: 13px; line-height: 1.45;
+  --saw: 12px;
+  -webkit-mask:
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--saw) 51% repeat-x,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--saw) 51% repeat-x;
+  mask:
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--saw) 51% repeat-x,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--saw) 51% repeat-x;
+}
+.head { text-align: center; touch-action: none; }
+.badge {
+  display: inline-block; padding: 3px 12px; font-weight: 800; letter-spacing: .16em; font-size: 13px;
+  background: var(--ink); color: var(--paper);
+}
+.kind-URGENT .badge { background: var(--red); }
+.kind-DONE .badge { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+.kind-FYI .badge { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--faded); font-weight: 600; }
+.stamp { margin-top: 8px; font-size: 11px; color: var(--faded); letter-spacing: .03em; }
+.rule { border: 0; border-top: 1px dashed #8a857a; margin: 10px 0; }
+.title { font-size: 15px; line-height: 1.32; margin: 0 0 6px; font-weight: 800; overflow-wrap: anywhere; }
+.line { margin: 0; min-height: 1.45em; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sender { margin-top: 10px; font-size: 10px; color: var(--faded); overflow-wrap: anywhere; }
+.barcode { height: 24px; margin-top: 8px; }
+.ticket.open .body, .ticket.open .thread { user-select: text; -webkit-user-select: text; cursor: text; }
+
+.thread:empty { display: none; }
+.thread { margin-top: 12px; padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; }
+.note-meta { font-size: 10px; letter-spacing: .05em; color: var(--faded); font-weight: 700; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.note.agent { padding-inline-start: 9px; border-inline-start: 3px solid var(--ink); }
+
+.composer { margin-top: 12px; display: grid; gap: 6px; }
+.composer[hidden] { display: none; }
+.composer textarea {
+  width: 100%; min-height: 62px; resize: vertical; padding: 6px;
+  background: #fff; color: var(--ink);
+  border: 1px solid var(--ink); border-radius: 0; font-size: 13px;
+  user-select: text; -webkit-user-select: text;
+}
+.composer button { justify-self: end; background: var(--ink); }
+
+.actions { display: flex; gap: 5px; justify-content: center; padding-top: 7px; filter: none; }
+.actions button { background: rgba(32,27,22,.94); padding: 5px 8px; font-size: 11px; }
+.actions button:hover { background: #4b4238; }
+.feed { width: var(--ticket-width); flex: none; position: relative; overflow: hidden; }
+.feed .ticket { position: absolute; inset-inline-start: 0; bottom: 0; }
+.feed .actions { display: none; }
+
+#drag-layer { position: fixed; inset: 0; z-index: 8500; pointer-events: none; }
+#drag-layer > * { pointer-events: auto; }
+
+/* Trash view */
+dialog {
+  width: min(520px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 48px));
+  padding: 0; border: 0; border-radius: 4px; background: var(--paper); color: var(--ink);
+  box-shadow: 0 18px 60px rgba(0,0,0,.6);
+}
+dialog::backdrop { background: rgba(10,7,4,.55); }
+.dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 2px solid var(--ink); position: sticky; top: 0; background: var(--paper); }
+.dlg-head h2 { margin: 0; font-size: 15px; letter-spacing: .1em; }
+#trash-list { list-style: none; margin: 0; padding: 0 16px 12px; }
+#trash-list li { padding: 11px 0; border-bottom: 1px dashed #8a857a; }
+#trash-list .row-title { font-weight: 800; overflow-wrap: anywhere; }
+#trash-list .row-meta { font-size: 11px; color: var(--faded); margin: 2px 0 8px; }
+#trash-list .row-actions { display: flex; gap: 6px; }
+#trash-empty { padding: 26px 16px; margin: 0; text-align: center; color: var(--faded); font-size: 13px; }
+#toast {
+  position: fixed; z-index: 9800; inset-block-end: 20px; inset-inline-start: 50%; transform: translateX(-50%);
+  background: #111; color: #fff; padding: 9px 14px; border-radius: 3px; font-size: 12px; max-width: calc(100vw - 32px);
+}
+#toast:empty { display: none; }
+
+@media (max-width: 760px) {
+  #app { display: block; }
+  #station { position: static; height: auto; box-shadow: none; }
+  #printer { margin-top: 62px; }
+  #tray { overflow: visible; padding-bottom: 12px; }
+  #tray:has(.ticket), #tray:has(.feed) { padding-bottom: 20px; }
+  #desk { min-height: 60dvh; border-top: 1px solid rgba(255,255,255,.1); padding-bottom: 120px; }
+  #controls { inset-inline: 10px; justify-content: flex-start; }
+  #welcome { inset-inline-start: 50%; top: 120px; }
+  button { min-height: 38px; }
+  #bin { width: 72px; height: 90px; }
+  #bin svg { width: 40px; height: 46px; }
+  .actions button { padding: 6px 7px; }
+  .ticket { cursor: default; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="station">
+    <div id="printer">
+      <span>TICKET&nbsp;DESK</span>
+      <span id="led" title="Printer status"></span>
+      <div class="slot"></div>
+    </div>
+    <p class="tray-label" id="tray-label">TRAY EMPTY</p>
+    <section id="tray" aria-labelledby="tray-label"></section>
+  </aside>
+  <main id="desk" aria-label="Your desk">
+    <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
+  </main>
+</div>
+
+<div id="controls">
+  <button id="sound-btn" type="button"></button>
+  <button id="notify-btn" type="button"></button>
+</div>
+
+<section id="welcome" hidden aria-label="Switch on the printer">
+  <h1>Switch on the printer</h1>
+  <p>Browsers need one click before a page may make sound or show notifications.</p>
+  <button id="welcome-btn" type="button">Switch on sound and notifications</button>
+</section>
+
+<button id="bin" type="button" aria-label="Open the trash">
+  <svg viewBox="0 0 54 64" aria-hidden="true" fill="none" stroke="#e9e2d2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 15h42M20 15V7h14v8M11 15l4 44h24l4-44M21 26l1 23M33 26l-1 23M27 26v23"/>
+  </svg>
+  <span id="bin-label">Trash</span>
+</button>
+
+<div id="drag-layer"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="trash-view" aria-labelledby="trash-title">
+  <div class="dlg-head">
+    <h2 id="trash-title">TRASH</h2>
+    <button id="trash-close" type="button">Close</button>
+  </div>
+  <ul id="trash-list"></ul>
+  <p id="trash-empty">The trash is empty.</p>
+</dialog>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const tray = $('#tray'), desk = $('#desk'), dragLayer = $('#drag-layer'), bin = $('#bin'), led = $('#led');
+const tickets = new Map();
+const els = new Map();
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+let drag = null;
+let hasLoaded = false;
+
+// ── Server ───────────────────────────────────────────────────────────
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+  return res.json();
+}
+function send(method, path, body) {
+  return api(method, path, body).catch(e => {
+    toast('Could not save: ' + e.message);
+    refresh();
+    throw e;
+  });
+}
+let toastTimer;
+function toast(text) {
+  $('#toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 4000);
+}
+
+// ── Sound: everything is calculated here, no audio files ─────────────
+let audio = null;
+try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+let soundOn = store.get('td-sound') !== 'off';
+
+function pcm(seconds, fill) {
+  const rate = audio.sampleRate, data = new Float32Array(Math.floor(rate * seconds));
+  fill(data, rate);
+  let peak = 0;
+  for (const v of data) peak = Math.max(peak, Math.abs(v));
+  if (peak > 0) for (let i = 0; i < data.length; i++) data[i] *= 0.62 / peak;
+  const buffer = audio.createBuffer(1, data.length, rate);
+  buffer.copyToChannel(data, 0);
+  return buffer;
+}
+function fillPrint(data, rate) {
+  // A print head firing in rows, a stepper motor feeding the paper, then the cutter.
+  const n = data.length, cutter = Math.floor(rate * 0.14), feed = n - cutter;
+  const rowLen = Math.floor(rate * 0.058), fireLen = Math.floor(rowLen * 0.68);
+  const strike = Math.max(1, Math.floor(rate / 1150));
+  let lowpass = 0, ring = 0, ringVel = 0;
+  const ringW = 2 * Math.PI * 2600 / rate;
+  for (let i = 0; i < feed; i++) {
+    const inRow = i % rowLen, sinceStrike = inRow % strike;
+    let dry = 0;
+    if (inRow < fireLen) {
+      const fired = (Math.floor(inRow / strike) * 7 + Math.floor(i / rowLen) * 13) % 11 > 2;
+      if (fired) dry += Math.exp(-sinceStrike / (rate * 0.00045)) * (0.55 + Math.random() * 0.45);
+      dry += (Math.random() - 0.5) * 0.06;
+    }
+    // The row advance: a low thump.
+    dry += Math.sin(2 * Math.PI * 165 * inRow / rate) * Math.exp(-inRow / (rate * 0.007)) * 0.55;
+    // The motor's whine, with a slow wobble.
+    const phase = 2 * Math.PI * (510 + 14 * Math.sin(i / rate * 31)) * i / rate;
+    dry += Math.sign(Math.sin(phase)) * 0.028;
+    // A small resonant body for the strikes.
+    ringVel += (dry - ring) * ringW * ringW - ringVel * 0.09;
+    ring += ringVel;
+    lowpass += (dry + ring * 0.5 - lowpass) * 0.72;
+    const fade = Math.min(1, i / (rate * 0.02), (feed - i) / (rate * 0.02));
+    data[i] = lowpass * fade;
+  }
+  // The cutter: a short rasp.
+  for (let i = 0; i < cutter; i++) {
+    const t = i / cutter;
+    data[feed + i] = (Math.random() - 0.5) * 0.75 * Math.sin(Math.PI * t) * (0.6 + 0.4 * Math.sign(Math.sin(i / rate * 2 * Math.PI * 210)));
+  }
+}
+function fillCrumple(data, rate) {
+  // Paper crackle: irregular short bursts, thinning out.
+  let next = 0, level = 0, prev = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (i >= next) {
+      level = 0.35 + Math.random() * 0.65;
+      next = i + Math.floor(rate * (0.004 + Math.random() * 0.03) * (1 + 2 * i / data.length));
+    }
+    level *= 1 - 1 / (rate * 0.005);
+    const noise = Math.random() * 2 - 1;
+    data[i] = (noise - prev * 0.6) * level * (1 - i / data.length);
+    prev = noise;
+  }
+}
+function play(fill, seconds) {
+  if (!soundOn || !audio || audio.state !== 'running') return;
+  const source = audio.createBufferSource();
+  source.buffer = pcm(seconds, fill);
+  source.connect(audio.destination);
+  source.start();
+}
+function arm() {
+  if (audio && audio.state === 'suspended') audio.resume().then(drawControls, () => {});
+}
+addEventListener('pointerdown', arm, true);
+addEventListener('keydown', arm, true);
+if (audio) audio.addEventListener('statechange', drawControls);
+
+// ── Controls ─────────────────────────────────────────────────────────
+const canNotify = 'Notification' in window;
+function drawControls() {
+  const s = $('#sound-btn');
+  s.classList.remove('attention');
+  if (!audio) { s.textContent = 'No sound here'; s.disabled = true; }
+  else if (!soundOn) s.textContent = 'Sound: off';
+  else if (audio.state === 'running') s.textContent = 'Sound: on';
+  else { s.textContent = 'Sound: click to arm'; s.classList.add('attention'); }
+
+  const n = $('#notify-btn');
+  n.classList.remove('attention');
+  n.disabled = false;
+  n.title = '';
+  if (!canNotify) { n.textContent = 'No notifications here'; n.disabled = true; }
+  else if (Notification.permission === 'granted') { n.textContent = 'Notifications: on'; n.disabled = true; }
+  else if (Notification.permission === 'denied') {
+    n.textContent = 'Notifications: blocked'; n.disabled = true;
+    n.title = 'Allow notifications for this page in the browser\'s site settings.';
+  } else { n.textContent = 'Enable notifications'; n.classList.add('attention'); }
+}
+async function askNotifications() {
+  if (canNotify && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch {}
+  }
+  drawControls();
+}
+$('#sound-btn').addEventListener('click', () => {
+  if (audio && audio.state !== 'running') { arm(); if (soundOn) return; }
+  soundOn = !soundOn;
+  store.set('td-sound', soundOn ? 'on' : 'off');
+  drawControls();
+});
+$('#notify-btn').addEventListener('click', askNotifications);
+$('#welcome-btn').addEventListener('click', async () => {
+  store.set('td-switched-on', '1');
+  $('#welcome').hidden = true;
+  if (audio) { await audio.resume().catch(() => {}); play(fillPrint, 0.7); }
+  await askNotifications();
+});
+if (!store.get('td-switched-on')) $('#welcome').hidden = false;
+drawControls();
+
+function notify(title, body, tag) {
+  if (!canNotify || Notification.permission !== 'granted') return;
+  if (!document.hidden && document.hasFocus()) return;
+  try {
+    const n = new Notification(title, { body, tag });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch {}
+}
+
+// ── Building a ticket ────────────────────────────────────────────────
+function fmtStamp(iso) {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return date + '  ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+const fmtTime = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const number = id => '#' + String(id).padStart(4, '0');
+function mk(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function autoDir(e) { e.dir = 'auto'; return e; }
+function button(text, onClick) {
+  const b = mk('button', '', text);
+  b.type = 'button';
+  b.addEventListener('click', e => { e.stopPropagation(); onClick(); });
+  return b;
+}
+function barcode(id) {
+  // Bars seeded from the id: same ticket, same barcode.
+  let seed = (id * 2654435761) >>> 0, x = 0;
+  const stops = [];
+  while (x < 100) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const w = 0.5 + (seed >>> 28) / 6;
+    stops.push(`#1d1c19 ${x.toFixed(1)}% ${(x + w).toFixed(1)}%`);
+    x += w;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const gap = 0.5 + (seed >>> 28) / 7;
+    stops.push(`transparent ${x.toFixed(1)}% ${(x + gap).toFixed(1)}%`);
+    x += gap;
+  }
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+function build(t) {
+  const el = mk('article', `ticket kind-${t.kind}`);
+  el.dataset.id = t.id;
+  el.style.setProperty('--tilt', ((t.id * 37) % 7 - 3) * 0.45 + 'deg');
+  el.setAttribute('aria-label', `${t.kind} ticket ${number(t.id)}: ${t.title}`);
+
+  const paper = mk('div', 'paper');
+  const head = mk('header', 'head');
+  head.append(mk('span', 'badge', t.kind), mk('div', 'stamp', `${number(t.id)}  ${fmtStamp(t.createdAt)}`));
+  const body = mk('div', 'body');
+  for (const line of t.lines) body.append(autoDir(mk('p', 'line', line)));
+  const barcodeEl = mk('div', 'barcode');
+  barcodeEl.style.backgroundImage = barcode(t.id);
+  paper.append(head, mk('hr', 'rule'), autoDir(mk('h2', 'title', t.title)), body);
+  if (t.from) paper.append(autoDir(mk('div', 'sender', 'from: ' + t.from)));
+  paper.append(barcodeEl);
+  paper.append(mk('div', 'thread'));
+
+  const form = mk('form', 'composer');
+  form.hidden = true;
+  form.noValidate = true;
+  const area = autoDir(mk('textarea'));
+  area.setAttribute('aria-label', `Comment on ticket ${number(t.id)}`);
+  area.placeholder = 'Write to the agent…';
+  const sendBtn = mk('button', '', 'Send comment');
+  sendBtn.type = 'submit';
+  sendBtn.disabled = true;
+  area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim(); });
+  area.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === 'Escape') { closeComposer(el); e.stopPropagation(); }
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = area.value.trim();
+    if (!text) return;
+    sendBtn.disabled = true;
+    try {
+      apply(await send('POST', `/api/tickets/${t.id}/comments`, { text }));
+      area.value = '';
+      closeComposer(el);
+    } catch { sendBtn.disabled = false; }
+  });
+  form.append(area, sendBtn);
+  paper.append(form);
+
+  const actions = mk('div', 'actions');
+  const keep = button('Keep on desk', () => keepOnDesk(t.id));
+  keep.className = 'keep';
+  actions.append(keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
+  el.append(paper, actions);
+
+  el.addEventListener('pointerdown', e => beginDrag(e, el));
+  drawThread(el, t);
+  els.set(t.id, el);
+  return el;
+}
+function drawThread(el, t) {
+  const thread = el.querySelector('.thread');
+  thread.replaceChildren(...t.comments.map(c => {
+    const note = mk('div', `note ${c.author}`);
+    const by = c.author === 'owner' ? 'YOU' : 'AGENT';
+    const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
+    note.append(mk('div', 'note-meta', `${by} ${fmtTime(c.createdAt)}${status}`));
+    for (const line of c.text.split('\n')) note.append(autoDir(mk('div', 'note-text', line)));
+    return note;
+  }));
+}
+function toggleComposer(el, focus) {
+  const form = el.querySelector('.composer');
+  if (!form.hidden && focus) { form.querySelector('textarea').focus(); return; }
+  closeOthers(el);
+  form.hidden = false;
+  el.classList.add('open');
+  if (focus) form.querySelector('textarea').focus();
+  sizeDesk();
+}
+function closeComposer(el) {
+  el.querySelector('.composer').hidden = true;
+  el.classList.remove('open');
+  sizeDesk();
+}
+function closeOthers(except) {
+  for (const el of els.values()) {
+    if (el === except || !el.classList.contains('open')) continue;
+    if (!el.querySelector('textarea').value.trim()) closeComposer(el);
+  }
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('.ticket')) closeOthers(null);
+});
+
+// ── Placing a ticket ─────────────────────────────────────────────────
+function place(t) {
+  if (drag && drag.id === t.id) return;
+  let el = els.get(t.id);
+  if (t.state === 'trash') {
+    if (el) { el.remove(); els.delete(t.id); }
+    return;
+  }
+  if (!el) el = build(t);
+  if (t.state === 'tray' && el.parentElement && el.parentElement.classList.contains('feed')) return;
+  el.classList.remove('lifted');
+  el.style.position = el.style.width = '';
+  el.querySelector('.keep').hidden = t.state !== 'tray';
+  if (t.state === 'tray') {
+    el.style.left = el.style.top = el.style.zIndex = '';
+    if (el.parentElement !== tray || trayOrderWrong(el, t.id)) {
+      const next = [...tray.children].find(c => Number(c.dataset.id) < t.id);
+      tray.insertBefore(el, next || null);
+    }
+  } else {
+    if (el.parentElement !== desk) desk.append(el);
+    const maxX = Math.max(0, desk.clientWidth - el.offsetWidth - 8);
+    el.style.left = Math.min(Math.max(0, t.x), maxX) + 'px';
+    el.style.top = Math.max(0, t.y) + 'px';
+    el.style.zIndex = t.z;
+  }
+}
+function trayOrderWrong(el, id) {
+  const prev = el.previousElementSibling, next = el.nextElementSibling;
+  return (prev && Number(prev.dataset.id) < id) || (next && Number(next.dataset.id) > id);
+}
+function sizeDesk() {
+  let bottom = 0;
+  for (const el of desk.querySelectorAll('.ticket')) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
+  desk.style.minHeight = bottom ? `max(${window.innerWidth <= 760 ? '60dvh' : '100dvh'}, ${bottom + 130}px)` : '';
+}
+function drawCounts() {
+  const all = [...tickets.values()];
+  const inTray = all.filter(t => t.state === 'tray').length;
+  const inTrash = all.filter(t => t.state === 'trash').length;
+  document.title = inTray ? `(${inTray}) Ticket Desk` : 'Ticket Desk';
+  $('#tray-label').textContent = inTray ? `TRAY: ${inTray} TO REVIEW` : 'TRAY EMPTY';
+  $('#bin-label').textContent = inTrash ? `Trash (${inTrash})` : 'Trash';
+  $('#desk-empty').hidden = all.some(t => t.state === 'desk');
+  $('#desk-empty').style.display = $('#desk-empty').hidden ? 'none' : '';
+  sizeDesk();
+  if ($('#trash-view').open) drawTrash();
+}
+
+// ── Taking in what the server says ───────────────────────────────────
+function apply(t) {
+  const old = tickets.get(t.id);
+  tickets.set(t.id, t);
+  if (old && (els.has(t.id) || t.state === 'trash')) {
+    place(t);
+    const el = els.get(t.id);
+    if (el) drawThread(el, t);
+  } else if (!printing.has(t.id)) {
+    place(t);
+  }
+  drawCounts();
+}
+function announce(old, t) {
+  if (!old) {
+    notify(`${t.kind}: ${t.title}`, t.lines.slice(0, 3).join('\n'), 'ticket-' + t.id);
+    return;
+  }
+  const had = old.comments.length;
+  const newReplies = t.comments.slice(had).filter(c => c.author === 'agent');
+  if (newReplies.length) {
+    const last = newReplies[newReplies.length - 1];
+    notify(`Reply on ${number(t.id)}: ${t.title}`, last.text, `reply-${last.id}`);
+    const el = els.get(t.id);
+    if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  }
+}
+const printing = new Set();
+let printLine = Promise.resolve();
+function queuePrint(t) {
+  printing.add(t.id);
+  tickets.set(t.id, t);
+  drawCounts();
+  printLine = printLine.then(() => printOne(t.id)).catch(() => {}).finally(() => {
+    printing.delete(t.id);
+  });
+}
+async function printOne(id) {
+  const t = tickets.get(id);
+  if (!t) return;
+  if (t.state !== 'tray') { place(t); return; }
+  const el = build(t);
+  el.querySelector('.keep').hidden = false;
+  const seconds = Math.min(3.2, 1.0 + 0.17 * (t.lines.length + 2));
+  if (calm || document.hidden) {
+    tray.insertBefore(el, tray.firstChild);
+    play(fillPrint, seconds);
+    return;
+  }
+  const feed = mk('div', 'feed');
+  feed.dataset.id = id;
+  feed.append(el);
+  tray.scrollTop = 0;
+  tray.insertBefore(feed, tray.firstChild);
+  el.style.position = 'relative';
+  const height = el.offsetHeight;
+  el.style.position = '';
+  feed.style.height = '0px';
+  led.classList.add('printing');
+  play(fillPrint, seconds);
+  const anim = feed.animate([{ height: '0px' }, { height: height + 'px' }], {
+    duration: seconds * 1000, easing: `steps(${Math.max(8, Math.round(height / 4))})`,
+  });
+  await anim.finished.catch(() => {});
+  led.classList.remove('printing');
+  feed.replaceWith(el);
+  const now = tickets.get(id);
+  if (now) { place(now); drawThread(el, now); }
+}
+
+// ── Moves ────────────────────────────────────────────────────────────
+function freeSpot() {
+  const n = desk.querySelectorAll('.ticket').length;
+  const across = Math.max(1, Math.floor((desk.clientWidth - 330) / 44));
+  const col = n % Math.min(across, 8);
+  return { x: 28 + col * 44, y: 76 + col * 30 + Math.floor(n / 8) * 26 };
+}
+function move(t, change) {
+  const next = { ...t, ...change, state: change.state || t.state };
+  if (change.front) next.z = Math.max(...[...tickets.values()].map(v => v.z)) + 1;
+  apply(next);
+  send('PATCH', `/api/tickets/${t.id}`, change).then(apply, () => {});
+}
+function keepOnDesk(id) {
+  const t = tickets.get(id);
+  move(t, { state: 'desk', ...freeSpot(), front: true });
+  const el = els.get(id);
+  if (el) el.querySelector('.actions button:not([hidden])').focus();
+}
+async function toTrash(id) {
+  const t = tickets.get(id);
+  const el = els.get(id);
+  if (el) await crumple(el);
+  move(t, { state: 'trash' });
+}
+function restore(id) {
+  const t = tickets.get(id);
+  if (t.x === null || t.y === null) move(t, { state: 'tray' });
+  else move(t, { state: 'desk', front: true });
+}
+function crumple(el) {
+  play(fillCrumple, 0.55);
+  bin.classList.remove('gulp');
+  if (calm) return Promise.resolve();
+  const r = el.getBoundingClientRect(), b = bin.getBoundingClientRect();
+  if (el.parentElement !== dragLayer) {
+    dragLayer.append(el);
+    el.style.position = 'fixed';
+    el.style.left = r.left + 'px';
+    el.style.top = r.top + 'px';
+    el.style.margin = '0';
+  }
+  el.classList.add('lifted');
+  const dx = b.left + b.width / 2 - (r.left + r.width / 2);
+  const dy = b.top + b.height / 2 - (r.top + r.height / 2);
+  const sheet = 'polygon(0% 0%, 25% 0%, 50% 0%, 75% 0%, 100% 0%, 100% 25%, 100% 50%, 100% 75%, 100% 100%, 75% 100%, 50% 100%, 25% 100%, 0% 100%, 0% 75%, 0% 50%, 0% 25%)';
+  const crushed = 'polygon(8% 14%, 31% 22%, 46% 4%, 70% 19%, 94% 8%, 81% 33%, 98% 52%, 76% 66%, 90% 92%, 62% 80%, 49% 97%, 30% 79%, 7% 90%, 21% 62%, 3% 47%, 19% 30%)';
+  const ball = 'polygon(30% 33%, 41% 30%, 50% 22%, 62% 30%, 75% 28%, 70% 42%, 80% 52%, 69% 62%, 74% 75%, 60% 70%, 50% 80%, 40% 71%, 26% 75%, 32% 60%, 22% 50%, 31% 41%)';
+  const anim = el.animate([
+    { transform: 'translate(0,0) rotate(0deg) scale(1)', clipPath: sheet },
+    { offset: .42, transform: 'translate(0,0) rotate(-12deg) scale(.62)', clipPath: crushed },
+    { offset: .62, transform: 'translate(0,0) rotate(20deg) scale(.42)', clipPath: ball },
+    { transform: `translate(${dx}px,${dy}px) rotate(420deg) scale(.26)`, clipPath: ball },
+  ], { duration: 560, easing: 'ease-in', fill: 'forwards' });
+  return anim.finished.catch(() => {}).then(() => {
+    bin.classList.add('gulp');
+    anim.cancel();
+    el.style.visibility = 'hidden';
+    el.classList.remove('lifted');
+    el.style.margin = '';
+  });
+}
+
+// ── Dragging ─────────────────────────────────────────────────────────
+function beginDrag(e, el) {
+  if (e.button !== 0 || e.target.closest('button, textarea')) return;
+  if (el.classList.contains('open') && e.target.closest('.body, .thread')) return;
+  if (e.pointerType === 'touch' && !e.target.closest('.head')) return;
+  const id = Number(el.dataset.id);
+  const start = { x: e.clientX, y: e.clientY };
+  const rect = el.getBoundingClientRect();
+  const off = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  let moved = false;
+
+  const onMove = ev => {
+    if (!moved) {
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+      moved = true;
+      drag = { id };
+      dragLayer.append(el);
+      el.classList.add('lifted');
+      el.style.position = 'fixed';
+      el.style.width = rect.width + 'px';
+      el.style.zIndex = '';
+    }
+    ev.preventDefault();
+    el.style.left = (ev.clientX - off.x) + 'px';
+    el.style.top = (ev.clientY - off.y) + 'px';
+    bin.classList.toggle('hot', overBin(ev));
+  };
+  const finish = ev => {
+    removeEventListener('pointermove', onMove);
+    removeEventListener('pointerup', finish);
+    removeEventListener('pointercancel', finish);
+    bin.classList.remove('hot');
+    const t = tickets.get(id);
+    if (!moved) {
+      if (ev.type === 'pointerup') {
+        if (t.state === 'desk') move(t, { front: true });
+        toggleComposer(el, true);
+      }
+      return;
+    }
+    drag = null;
+    if (ev.type === 'pointercancel') { place(t); return; }
+    const station = $('#station').getBoundingClientRect();
+    const deskRect = desk.getBoundingClientRect();
+    const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    if (overBin(ev)) {
+      el.classList.remove('lifted');
+      toTrash(id);
+    } else if (inside(deskRect, ev.clientX, ev.clientY)) {
+      const x = Math.round(ev.clientX - off.x - deskRect.left);
+      const y = Math.round(ev.clientY - off.y - deskRect.top);
+      move(t, { state: 'desk', x: Math.max(0, x), y: Math.max(0, y), front: true });
+    } else if (inside(station, ev.clientX, ev.clientY)) {
+      move(t, { state: 'tray' });
+    } else {
+      place(t);
+    }
+  };
+  addEventListener('pointermove', onMove, { passive: false });
+  addEventListener('pointerup', finish);
+  addEventListener('pointercancel', finish);
+}
+function overBin(ev) {
+  const r = bin.getBoundingClientRect(), m = 14;
+  return ev.clientX >= r.left - m && ev.clientX <= r.right + m && ev.clientY >= r.top - m && ev.clientY <= r.bottom + m;
+}
+
+// ── Trash view ───────────────────────────────────────────────────────
+function drawTrash() {
+  const list = [...tickets.values()].filter(t => t.state === 'trash')
+    .sort((a, b) => (b.trashedAt || '').localeCompare(a.trashedAt || '') || b.id - a.id);
+  $('#trash-empty').hidden = list.length > 0;
+  $('#trash-empty').style.display = list.length ? 'none' : '';
+  $('#trash-list').replaceChildren(...list.map(t => {
+    const li = mk('li');
+    li.dataset.id = t.id;
+    const actions = mk('div', 'row-actions');
+    const forGood = button('Delete for good', () => {
+      if (forGood.dataset.sure) {
+        send('DELETE', `/api/tickets/${t.id}`).then(() => forget(t.id), () => {});
+      } else {
+        forGood.dataset.sure = '1';
+        forGood.textContent = 'Really delete?';
+        setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
+      }
+    });
+    actions.append(button('Restore', () => restore(t.id)), forGood);
+    li.append(autoDir(mk('div', 'row-title', t.title)),
+      mk('div', 'row-meta', `${t.kind}  ${number(t.id)}  ${fmtStamp(t.createdAt)}`), actions);
+    return li;
+  }));
+}
+function forget(id) {
+  tickets.delete(id);
+  const el = els.get(id);
+  if (el) { el.remove(); els.delete(id); }
+  drawCounts();
+}
+bin.addEventListener('click', () => { drawTrash(); $('#trash-view').showModal(); });
+$('#trash-close').addEventListener('click', () => $('#trash-view').close());
+$('#trash-view').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+// ── Live updates ─────────────────────────────────────────────────────
+async function refresh() {
+  let list;
+  try { list = await api('GET', '/api/tickets'); } catch { return; }
+  const seen = new Set(list.map(t => t.id));
+  for (const id of [...tickets.keys()]) if (!seen.has(id)) forget(id);
+  for (const t of list) {
+    if (hasLoaded && !tickets.has(t.id)) { announce(null, t); queuePrint(t); }
+    else apply(t);
+  }
+  hasLoaded = true;
+  drawCounts();
+}
+const events = new EventSource('/events');
+events.onopen = () => { led.classList.remove('offline'); led.title = 'Printer online'; refresh(); };
+events.onerror = () => { led.classList.add('offline'); led.title = 'Server not reachable, retrying'; };
+events.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (!hasLoaded) return; // refresh() is about to bring this.
+  if (m.type === 'delete') { forget(m.id); return; }
+  const old = tickets.get(m.ticket.id);
+  if (m.type === 'new' && !old) { announce(null, m.ticket); queuePrint(m.ticket); return; }
+  if (old) announce(old, m.ticket);
+  apply(m.ticket);
+};
+addEventListener('resize', () => {
+  for (const t of tickets.values()) if (t.state === 'desk') place(t);
+  sizeDesk();
+});
+</script>
+</body>
+</html>
