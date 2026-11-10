@@ -2,7 +2,7 @@
 
 A virtual receipt printer and desk for one person working with AI agents. Agents print tickets; they arrive with a printing sound and a notification. You crumple them into the trash or keep them on your desk, and you can comment on one for the agent to read.
 
-Local only: the server binds to 127.0.0.1, with no login and no outside services. Python standard library, one HTML page, SQLite in `data/` (git-ignored).
+Local only: the server binds to 127.0.0.1, with no login and no outside services. Python with one library (aiohttp: HTTP and WebSocket on one port), one HTML page, SQLite in `data/` (git-ignored).
 
 **Open:** http://127.0.0.1:4747 and click "Switch on sound and notifications" once.
 
@@ -15,7 +15,9 @@ It runs as a systemd user service:
 
 To install it on a new machine, copy `ticket-desk.service` to `~/.config/systemd/user/` and run `systemctl --user enable --now ticket-desk`.
 
-By hand: `python3 server.py`. `TICKET_DESK_PORT` and `TICKET_DESK_DATA` change the port and the data folder. The CLI's `TICKET_DESK_URL` points it at another port.
+It needs a venv with aiohttp, which the service uses: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+
+By hand: `.venv/bin/python server.py`. The page gets each new ticket, comment, reply and move over a WebSocket at `/ws`, catches up by last-seen id when it reconnects, and polls every 10 s as a safety net; LIVE or OFFLINE on the printer shows the connection. The server logs connections and pushes (ids only): `journalctl --user -u ticket-desk`. `TICKET_DESK_PORT` and `TICKET_DESK_DATA` change the port and the data folder. The CLI's `TICKET_DESK_URL` points it at another port.
 
 ## CLI: `bin/ticket`
 

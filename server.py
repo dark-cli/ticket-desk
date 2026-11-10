@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Ticket Desk: a virtual receipt printer. Standard library only, 127.0.0.1 only."""
+"""Ticket Desk: a virtual receipt printer. aiohttp (HTTP and WebSocket on one port), 127.0.0.1 only."""
+import asyncio
 import json
+import logging
 import math
 import os
-import queue
 import sqlite3
-import threading
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+
+from aiohttp import WSMsgType, web
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
@@ -19,6 +19,10 @@ KINDS = {"URGENT", "ASK", "DONE", "FYI"}
 STATES = {"tray", "desk", "trash"}
 MAX_BODY = 1024 * 1024
 LONG_POLL_MAX = 60
+HEARTBEAT_SECONDS = 20  # protocol pings: a peer that stops answering is closed
+APP_PING_SECONDS = 10   # a message the page can see, so the page can tell a dead socket too
+
+log = logging.getLogger("ticket-desk")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tickets (
@@ -65,61 +69,38 @@ def clean_text(value, what):
 
 
 class Desk:
-    """All the storage. One connection, one lock: this is one person's desk."""
+    """All the storage. Called only from the event loop, so one connection is enough."""
 
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
-        self.lock = threading.RLock()
-        self.new_comment = threading.Condition(self.lock)
 
     def _comments(self, ticket_id):
-        rows = self.db.execute(
-            "SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,)
-        )
+        rows = self.db.execute("SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,))
         return [
-            {
-                "id": c["id"],
-                "author": c["author"],
-                "text": c["text"],
-                "createdAt": c["created_at"],
-                "handled": bool(c["handled"]),
-            }
+            {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"])}
             for c in rows
         ]
 
     def _shape(self, row):
         return {
-            "id": row["id"],
-            "kind": row["kind"],
-            "title": row["title"],
-            "lines": json.loads(row["lines"]),
-            "from": row["sender"],
-            "createdAt": row["created_at"],
-            "state": row["state"],
-            "x": row["x"],
-            "y": row["y"],
-            "z": row["z"],
-            "trashedAt": row["trashed_at"],
+            "id": row["id"], "kind": row["kind"], "title": row["title"], "lines": json.loads(row["lines"]),
+            "from": row["sender"], "createdAt": row["created_at"], "state": row["state"],
+            "x": row["x"], "y": row["y"], "z": row["z"], "trashedAt": row["trashed_at"],
             "comments": self._comments(row["id"]),
         }
 
     def get(self, ticket_id):
-        with self.lock:
-            row = self.db.execute(
-                "SELECT * FROM tickets WHERE id = ?", (ticket_id,)
-            ).fetchone()
-            if row is None:
-                raise NotFound(f"no ticket #{ticket_id}")
-            return self._shape(row)
+        row = self.db.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"no ticket #{ticket_id}")
+        return self._shape(row)
 
     def all(self):
-        with self.lock:
-            rows = self.db.execute("SELECT * FROM tickets ORDER BY id").fetchall()
-            return [self._shape(r) for r in rows]
+        return [self._shape(r) for r in self.db.execute("SELECT * FROM tickets ORDER BY id").fetchall()]
 
     def create(self, body):
         kind = clean_text(body.get("kind"), "kind").upper()
@@ -127,83 +108,81 @@ class Desk:
             raise BadRequest("kind must be URGENT, ASK, DONE or FYI")
         title = clean_text(body.get("title"), "title")
         lines = body.get("lines", [])
-        if not isinstance(lines, list) or not all(isinstance(l, str) for l in lines):
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
             raise BadRequest("lines must be a list of text")
         split = [part for line in lines for part in line.split("\n")]
         sender = body.get("from") or ""
         if not isinstance(sender, str):
             raise BadRequest("from must be text")
-        with self.lock, self.db:
+        with self.db:
             cur = self.db.execute(
                 "INSERT INTO tickets (kind, title, lines, sender, created_at) VALUES (?,?,?,?,?)",
                 (kind, title, json.dumps(split, ensure_ascii=False), sender.strip(), now()),
             )
-            return self.get(cur.lastrowid)
+        return self.get(cur.lastrowid)
 
     def update(self, ticket_id, body):
-        with self.lock, self.db:
-            ticket = self.get(ticket_id)
-            state = body.get("state", ticket["state"])
-            if state not in STATES:
-                raise BadRequest("state must be tray, desk or trash")
-            x, y = ticket["x"], ticket["y"]
-            for name in ("x", "y"):
-                if name in body:
-                    value = body[name]
-                    valid = isinstance(value, (int, float)) and not isinstance(value, bool)
-                    if not valid or not math.isfinite(value):
-                        raise BadRequest(f"{name} must be a number")
-            x, y = body.get("x", x), body.get("y", y)
-            if state == "desk" and (x is None or y is None):
-                raise BadRequest("a ticket on the desk needs x and y")
-            z = ticket["z"]
-            if body.get("front"):
-                z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
-            trashed = ticket["trashedAt"]
-            if state == "trash" and ticket["state"] != "trash":
-                trashed = now()
-            elif state != "trash":
-                trashed = None
+        ticket = self.get(ticket_id)
+        state = body.get("state", ticket["state"])
+        if state not in STATES:
+            raise BadRequest("state must be tray, desk or trash")
+        for name in ("x", "y"):
+            if name in body:
+                value = body[name]
+                valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+                if not valid or not math.isfinite(value):
+                    raise BadRequest(f"{name} must be a number")
+        x, y = body.get("x", ticket["x"]), body.get("y", ticket["y"])
+        if state == "desk" and (x is None or y is None):
+            raise BadRequest("a ticket on the desk needs x and y")
+        z = ticket["z"]
+        if body.get("front"):
+            z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
+        trashed = ticket["trashedAt"]
+        if state == "trash" and ticket["state"] != "trash":
+            trashed = now()
+        elif state != "trash":
+            trashed = None
+        with self.db:
             self.db.execute(
                 "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=? WHERE id=?",
                 (state, x, y, z, trashed, ticket_id),
             )
-            return self.get(ticket_id)
+        return self.get(ticket_id)
 
     def delete(self, ticket_id):
-        with self.lock, self.db:
-            self.get(ticket_id)
+        self.get(ticket_id)
+        with self.db:
             self.db.execute("DELETE FROM tickets WHERE id = ?", (ticket_id,))
 
     def comment(self, ticket_id, text):
         text = clean_text(text, "comment")
-        with self.lock, self.db:
-            self.get(ticket_id)
+        self.get(ticket_id)
+        with self.db:
             self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at) VALUES (?,'owner',?,?)",
                 (ticket_id, text, now()),
             )
-            self.new_comment.notify_all()
-            return self.get(ticket_id)
+        return self.get(ticket_id)
 
     def mark_handled(self, ticket_id):
-        with self.lock, self.db:
-            self.get(ticket_id)
+        self.get(ticket_id)
+        with self.db:
             self.db.execute(
                 "UPDATE comments SET handled = 1 WHERE ticket_id = ? AND author = 'owner' AND handled = 0",
                 (ticket_id,),
             )
-            return self.get(ticket_id)
+        return self.get(ticket_id)
 
     def reply(self, ticket_id, text):
         text = clean_text(text, "reply")
-        with self.lock, self.db:
-            self.mark_handled(ticket_id)
+        self.mark_handled(ticket_id)
+        with self.db:
             self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, handled) VALUES (?,'agent',?,?,1)",
                 (ticket_id, text, now()),
             )
-            return self.get(ticket_id)
+        return self.get(ticket_id)
 
     def inbox(self, sender=None):
         query = """SELECT * FROM tickets t WHERE EXISTS (
@@ -213,238 +192,242 @@ class Desk:
         if sender:
             query += " AND t.sender = ?"
             args = (sender,)
-        with self.lock:
-            rows = self.db.execute(query + " ORDER BY t.id", args).fetchall()
-            return [self._shape(r) for r in rows]
-
-    def wait_inbox(self, sender, seconds):
-        with self.new_comment:
-            self.new_comment.wait_for(lambda: self.inbox(sender), timeout=seconds)
-            return self.inbox(sender)
+        return [self._shape(r) for r in self.db.execute(query + " ORDER BY t.id", args).fetchall()]
 
 
-class Bus:
-    """Live updates: one queue per open page."""
+class Hub:
+    """The open pages' sockets, and a signal for agents waiting on comments."""
 
     def __init__(self):
-        self.lock = threading.Lock()
-        self.subscribers = set()
+        self.sockets = set()
+        self.comment_signal = asyncio.Event()
 
-    def subscribe(self):
-        q = queue.Queue(maxsize=1000)
-        with self.lock:
-            self.subscribers.add(q)
-        return q
+    async def publish(self, message):
+        data = json.dumps(message, ensure_ascii=False)
+        sockets = list(self.sockets)
+        results = await asyncio.gather(
+            *(asyncio.wait_for(ws.send_str(data), 5) for ws in sockets), return_exceptions=True
+        )
+        failed = [ws for ws, result in zip(sockets, results) if isinstance(result, BaseException)]
+        for ws in failed:
+            self.sockets.discard(ws)
+            await ws.close()
+        what = message.get("id") or message.get("ticket", {}).get("id")
+        log.info("pushed %s #%s to %d of %d sockets", message["type"], what, len(sockets) - len(failed), len(sockets))
 
-    def unsubscribe(self, q):
-        with self.lock:
-            self.subscribers.discard(q)
-
-    def publish(self, message):
-        with self.lock:
-            for q in list(self.subscribers):
-                try:
-                    q.put_nowait(message)
-                except queue.Full:
-                    self.subscribers.discard(q)
+    def comment_arrived(self):
+        self.comment_signal.set()
+        self.comment_signal = asyncio.Event()
 
 
 desk = None
+hub = None
 page = b""  # read once at startup: a page being edited on disk never reaches an open browser
-bus = Bus()
 
 
-class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    server_version = "TicketDesk"
+def allowed_hosts():
+    return {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
-    def log_message(self, *args):
-        pass
 
-    # ── Local-only guards ─────────────────────────────────────────────
-    # 127.0.0.1 alone doesn't stop a web page in the owner's browser from
-    # calling us, and comment text is read by agents as the owner's words.
+def allowed_origins():
+    return {"http://" + host for host in allowed_hosts()}
 
-    def allowed_hosts(self):
-        return {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
-    def host_ok(self):
-        return self.headers.get("Host", "") in self.allowed_hosts()
+def json_response(payload, status=200):
+    return web.json_response(payload, status=status, dumps=lambda v: json.dumps(v, ensure_ascii=False),
+                             headers={"Cache-Control": "no-store"})
 
-    def write_ok(self):
-        origin = self.headers.get("Origin")
-        if origin is not None:
-            parts = urlsplit(origin)
-            if parts.scheme != "http" or parts.netloc not in self.allowed_hosts():
-                return False
-        content_type = self.headers.get("Content-Type", "").split(";")[0].strip()
-        return content_type == "application/json"
 
-    # ── Responses ─────────────────────────────────────────────────────
+# ── Local-only guards ─────────────────────────────────────────────────
+# 127.0.0.1 alone doesn't stop a web page in the owner's browser from
+# calling us, and comment text is read by agents as the owner's words.
 
-    def send_json(self, status, payload):
-        body = json.dumps(payload, ensure_ascii=False).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+@web.middleware
+async def guard(request, handler):
+    if request.host not in allowed_hosts():
+        return json_response({"error": "wrong host"}, 403)
+    origin = request.headers.get("Origin")
+    if origin is not None and origin not in allowed_origins() and (request.method != "GET" or request.path == "/ws"):
+        log.warning("refused %s %s from origin %s", request.method, request.path, origin)
+        return json_response({"error": "this request can only come from the desk or the ticket command"}, 403)
+    if request.method in ("POST", "PATCH", "DELETE") and request.content_type != "application/json":
+        return json_response({"error": "this request can only come from the desk or the ticket command"}, 403)
+    try:
+        return await handler(request)
+    except BadRequest as e:
+        return json_response({"error": str(e)}, 400)
+    except NotFound as e:
+        return json_response({"error": str(e)}, 404)
 
-    def send_page(self):
-        body = page
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-            "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; "
-            "frame-ancestors 'none'",
-        )
-        self.end_headers()
-        self.wfile.write(body)
 
-    def read_json(self):
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            raise BadRequest("bad Content-Length")
-        if length > MAX_BODY:
-            self.close_connection = True
-            raise BadRequest("too large")
-        raw = self.rfile.read(length) if length else b"{}"
-        try:
-            body = json.loads(raw or b"{}")
-        except ValueError:
-            raise BadRequest("body must be JSON")
-        if not isinstance(body, dict):
-            raise BadRequest("body must be a JSON object")
-        return body
+async def read_json(request):
+    raw = await request.read()
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        raise BadRequest("body must be JSON")
+    if not isinstance(body, dict):
+        raise BadRequest("body must be a JSON object")
+    return body
 
-    def stream_events(self):
-        self.close_connection = True
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        q = bus.subscribe()
-        try:
-            self.wfile.write(b"retry: 2000\n\n")
-            self.wfile.flush()
-            while True:
-                try:
-                    message = q.get(timeout=15)
-                except queue.Empty:
-                    self.wfile.write(b": keepalive\n\n")
-                    self.wfile.flush()
-                    continue
-                data = json.dumps(message, ensure_ascii=False)
-                self.wfile.write(f"data: {data}\n\n".encode())
-                self.wfile.flush()
-        except OSError:
-            pass
-        finally:
-            bus.unsubscribe(q)
 
-    # ── Routes ────────────────────────────────────────────────────────
+def ticket_id(request):
+    return int(request.match_info["id"])
 
-    def handle_errors(self, action):
-        try:
-            if not self.host_ok():
-                self.close_connection = True
-                self.send_json(403, {"error": "wrong host"})
-                return
-            action()
-        except BadRequest as e:
-            self.send_json(400, {"error": str(e)})
-        except NotFound as e:
-            self.send_json(404, {"error": str(e)})
-        except (BrokenPipeError, ConnectionResetError):
-            self.close_connection = True
 
-    def do_GET(self):
-        self.handle_errors(self.route_get)
+# ── Routes ────────────────────────────────────────────────────────────
 
-    def do_POST(self):
-        self.handle_errors(self.route_write)
+async def index(request):
+    return web.Response(body=page, content_type="text/html", charset="utf-8", headers={
+        "Cache-Control": "no-cache",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+        "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    })
 
-    def do_PATCH(self):
-        self.handle_errors(self.route_write)
 
-    def do_DELETE(self):
-        self.handle_errors(self.route_write)
+async def socket(request):
+    ws = web.WebSocketResponse(heartbeat=HEARTBEAT_SECONDS)
+    await ws.prepare(request)
+    hub.sockets.add(ws)
+    log.info("socket open via %s (%d live)", request.host, len(hub.sockets))
 
-    def route_get(self):
-        url = urlsplit(self.path)
-        if url.path == "/":
-            self.send_page()
-        elif url.path == "/events":
-            self.stream_events()
-        elif url.path == "/api/tickets":
-            self.send_json(200, desk.all())
-        elif url.path == "/api/inbox":
-            query = parse_qs(url.query)
-            sender = query.get("from", [None])[0]
+    async def app_ping():
+        while not ws.closed:
+            await asyncio.sleep(APP_PING_SECONDS)
             try:
-                wait = min(float(query.get("wait", ["0"])[0]), LONG_POLL_MAX)
-            except ValueError:
-                raise BadRequest("wait must be a number of seconds")
-            found = desk.wait_inbox(sender, wait) if wait > 0 else desk.inbox(sender)
-            self.send_json(200, found)
-        else:
-            self.send_json(404, {"error": "not found"})
+                await ws.send_str('{"type":"ping"}')
+            except (ConnectionError, RuntimeError):
+                return
 
-    def route_write(self):
-        if not self.write_ok():
-            self.close_connection = True
-            self.send_json(403, {"error": "this request can only come from the desk or the ticket command"})
-            return
-        body = self.read_json()
-        parts = urlsplit(self.path).path.strip("/").split("/")
-        method = self.command
-        if parts == ["api", "tickets"] and method == "POST":
-            ticket = desk.create(body)
-            bus.publish({"type": "new", "ticket": ticket})
-            self.send_json(201, ticket)
-            return
-        if len(parts) < 3 or parts[:2] != ["api", "tickets"] or not parts[2].isdecimal():
-            self.send_json(404, {"error": "not found"})
-            return
-        ticket_id = int(parts[2])
-        action = parts[3] if len(parts) == 4 else None
-        if len(parts) == 3 and method == "PATCH":
-            ticket = desk.update(ticket_id, body)
-        elif len(parts) == 3 and method == "DELETE":
-            desk.delete(ticket_id)
-            bus.publish({"type": "delete", "id": ticket_id})
-            self.send_json(200, {"deleted": ticket_id})
-            return
-        elif action == "comments" and method == "POST":
-            ticket = desk.comment(ticket_id, body.get("text"))
-        elif action == "reply" and method == "POST":
-            ticket = desk.reply(ticket_id, body.get("text"))
-        elif action == "ack" and method == "POST":
-            ticket = desk.mark_handled(ticket_id)
-        else:
-            self.send_json(404, {"error": "not found"})
-            return
-        bus.publish({"type": "update", "ticket": ticket})
-        self.send_json(200, ticket)
+    pinger = asyncio.create_task(app_ping())
+    try:
+        async for message in ws:
+            if message.type != WSMsgType.TEXT:
+                continue
+            try:
+                data = json.loads(message.data)
+            except ValueError:
+                continue
+            if not isinstance(data, dict) or data.get("type") != "hello":
+                continue
+            last = data.get("lastSeen")
+            if not (last is None or (isinstance(last, int) and not isinstance(last, bool))):
+                last = None
+            tickets = desk.all()
+            # What this page missed: newer than the last ticket it saw, still waiting in the tray.
+            missed = [t["id"] for t in tickets if last is not None and t["id"] > last and t["state"] == "tray"]
+            await ws.send_str(json.dumps({"type": "sync", "tickets": tickets, "missed": missed}, ensure_ascii=False))
+            log.info("socket hello, last seen #%s, %d missed", last, len(missed))
+    finally:
+        pinger.cancel()
+        hub.sockets.discard(ws)
+        log.info("socket closed (%d live)", len(hub.sockets))
+    return ws
+
+
+async def status(request):
+    return json_response({"sockets": len(hub.sockets)})
+
+
+async def list_tickets(request):
+    return json_response(desk.all())
+
+
+async def inbox(request):
+    sender = request.query.get("from") or None
+    try:
+        wait = min(float(request.query.get("wait", "0")), LONG_POLL_MAX)
+    except ValueError:
+        raise BadRequest("wait must be a number of seconds")
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(wait, 0)
+    found = desk.inbox(sender)
+    while not found and loop.time() < deadline:
+        signal = hub.comment_signal
+        try:
+            await asyncio.wait_for(signal.wait(), deadline - loop.time())
+        except TimeoutError:
+            break
+        found = desk.inbox(sender)
+    return json_response(found)
+
+
+async def create(request):
+    ticket = desk.create(await read_json(request))
+    log.info("printed #%d", ticket["id"])
+    await hub.publish({"type": "new", "ticket": ticket})
+    return json_response(ticket, 201)
+
+
+async def change(request):
+    ticket = desk.update(ticket_id(request), await read_json(request))
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response(ticket)
+
+
+async def remove(request):
+    number = ticket_id(request)
+    desk.delete(number)
+    await hub.publish({"type": "delete", "id": number})
+    return json_response({"deleted": number})
+
+
+async def comment(request):
+    ticket = desk.comment(ticket_id(request), (await read_json(request)).get("text"))
+    hub.comment_arrived()
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response(ticket)
+
+
+async def reply(request):
+    ticket = desk.reply(ticket_id(request), (await read_json(request)).get("text"))
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response(ticket)
+
+
+async def ack(request):
+    ticket = desk.mark_handled(ticket_id(request))
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response(ticket)
+
+
+async def startup(app):
+    global hub
+    hub = Hub()
+
+
+async def shutdown(app):
+    for ws in list(hub.sockets):
+        await ws.close(code=1001, message=b"server restarting")
+
+
+def make_app():
+    app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
+    app.on_startup.append(startup)
+    app.on_shutdown.append(shutdown)
+    app.add_routes([
+        web.get("/", index),
+        web.get("/ws", socket),
+        web.get("/api/status", status),
+        web.get("/api/tickets", list_tickets),
+        web.get("/api/inbox", inbox),
+        web.post("/api/tickets", create),
+        web.patch(r"/api/tickets/{id:\d+}", change),
+        web.delete(r"/api/tickets/{id:\d+}", remove),
+        web.post(r"/api/tickets/{id:\d+}/comments", comment),
+        web.post(r"/api/tickets/{id:\d+}/reply", reply),
+        web.post(r"/api/tickets/{id:\d+}/ack", ack),
+    ])
+    return app
 
 
 def main():
     global desk, page
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     page = (ROOT / "index.html").read_bytes()
     desk = Desk(DATA / "desk.sqlite3")
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"Ticket Desk on http://{HOST}:{PORT}", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    log.info("Ticket Desk on http://%s:%d", HOST, PORT)
+    web.run_app(make_app(), host=HOST, port=PORT, access_log=None, print=None, shutdown_timeout=1)
 
 
 if __name__ == "__main__":

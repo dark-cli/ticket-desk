@@ -67,6 +67,7 @@ button:disabled { opacity: .55; cursor: default; }
   display: flex; align-items: center; justify-content: space-between;
   font-size: 12px; letter-spacing: .22em; color: #d9d6cc;
 }
+.link { display: flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: .14em; }
 #led { width: 9px; height: 9px; border-radius: 50%; background: #2f8f46; box-shadow: 0 0 6px #2f8f46; }
 #led.offline { background: var(--red); box-shadow: 0 0 6px var(--red); }
 #led.printing { background: var(--focus); box-shadow: 0 0 8px var(--focus); animation: blink .18s steps(2) infinite; }
@@ -261,7 +262,7 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
   <aside id="station">
     <div id="printer">
       <span>TICKET&nbsp;DESK</span>
-      <span id="led" title="Printer status"></span>
+      <span class="link" role="status" aria-live="polite"><span id="conn">CONNECTING</span><span id="led" class="offline" title="Connecting to the desk"></span></span>
       <div class="slot"></div>
     </div>
     <p class="tray-label" id="tray-label">TRAY EMPTY</p>
@@ -1210,65 +1211,90 @@ $('#trash-view').addEventListener('click', e => { if (e.target === e.currentTarg
 $('#sound-view').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 // ── Live updates ─────────────────────────────────────────────────────
-const POLL_MS = 10000;
+const POLL_MS = 10000;          // the safety net under the socket
+const SILENT_LIMIT_MS = 25000;  // the server pings every 10 s; this long without a word means dead
 const MAX_ANIMATED_CATCH_UP = 3;
-let refreshing = false, refreshAgain = false;
-async function refresh() {
-  // Compares the whole desk with what this page knows, so whatever a dead stream or
-  // a closed page missed is found here, whichever way it was missed.
-  if (refreshing) { refreshAgain = true; return; }
-  refreshing = true;
-  try {
-    const list = await api('GET', '/api/tickets');
-    const seen = new Set(list.map(t => t.id));
-    for (const id of [...tickets.keys()]) if (!seen.has(id)) forget(id);
-    const missed = list.filter(t => !tickets.has(t.id) && (hasLoaded || (!firstVisit && t.id > seenId && t.state === 'tray')));
-    const toPrint = new Set(missed.slice(-MAX_ANIMATED_CATCH_UP).map(t => t.id));
-    for (const t of list) {
-      const old = tickets.get(t.id);
-      if (toPrint.has(t.id)) { announce(null, t); queuePrint(t); }
-      else if (!old || JSON.stringify(old) !== JSON.stringify(t)) apply(t);
-      markSeen(t.id);
-    }
-    hasLoaded = true;
-    drawCounts();
-  } catch {
-    // The stream's own error handler shows the printer as offline.
-  } finally {
-    refreshing = false;
-    if (refreshAgain) { refreshAgain = false; refresh(); }
+function reconcile(list, missed) {
+  // Brings this page in line with the whole desk. `missed` is the server's answer to
+  // "what came after the last ticket I saw"; once loaded, anything unknown is new.
+  const present = new Set(list.map(t => t.id));
+  for (const id of [...tickets.keys()]) if (!present.has(id)) forget(id);
+  const fresh = list.filter(t => !tickets.has(t.id) && (hasLoaded || (missed || []).includes(t.id)));
+  const toPrint = new Set(fresh.slice(-MAX_ANIMATED_CATCH_UP).map(t => t.id));
+  for (const t of list) {
+    const old = tickets.get(t.id);
+    if (toPrint.has(t.id)) { announce(null, t); queuePrint(t); }
+    else if (!old || JSON.stringify(old) !== JSON.stringify(t)) apply(t);
+    markSeen(t.id);
   }
+  hasLoaded = true;
+  drawCounts();
 }
-let stream = null, reconnect = null;
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try { reconcile(await api('GET', '/api/tickets'), null); } catch {} finally { refreshing = false; }
+}
+
+let socket = null, backoff = 500, retry = null, lastHeard = 0;
+function setLive(live, why) {
+  led.classList.toggle('offline', !live);
+  $('#conn').textContent = live ? 'LIVE' : 'OFFLINE';
+  led.title = live ? 'Connected: tickets arrive as they print' : why;
+}
 function connect() {
-  clearTimeout(reconnect);
-  if (stream) stream.close();
-  stream = new EventSource('/events');
-  stream.onopen = () => { led.classList.remove('offline'); led.title = 'Printer online'; refresh(); };
-  stream.onerror = () => {
-    led.classList.add('offline');
-    led.title = 'Server not reachable, retrying';
-    // The browser retries by itself unless it has given up (CLOSED).
-    if (stream.readyState === EventSource.CLOSED) reconnect = setTimeout(connect, 2000);
+  clearTimeout(retry);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  socket = ws;
+  ws.onopen = () => {
+    if (socket !== ws) return;
+    backoff = 500;
+    lastHeard = Date.now();
+    setLive(true);
+    ws.send(JSON.stringify({ type: 'hello', lastSeen: firstVisit && !hasLoaded ? null : seenId }));
   };
-  stream.onmessage = e => {
+  ws.onmessage = e => {
+    if (socket !== ws) return;
+    lastHeard = Date.now();
     const m = JSON.parse(e.data);
-    if (!hasLoaded) return; // refresh() is about to bring this.
+    if (m.type === 'ping') return;
+    if (m.type === 'sync') { reconcile(m.tickets, m.missed); return; }
+    if (!hasLoaded) return; // the sync is about to bring it
     if (m.type === 'delete') { forget(m.id); return; }
     const old = tickets.get(m.ticket.id);
     if (m.type === 'new' && !old) { announce(null, m.ticket); queuePrint(m.ticket); return; }
     if (old) announce(old, m.ticket);
     apply(m.ticket);
   };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    socket = null;
+    setLive(false, `Not connected, trying again in ${Math.round(backoff / 1000)} s`);
+    retry = setTimeout(connect, backoff * (1 + Math.random() / 2));
+    backoff = Math.min(backoff * 2, 15000);
+  };
+}
+function reconnectNow() {
+  if (socket && socket.readyState <= WebSocket.OPEN) return;
+  backoff = 500;
+  connect();
 }
 connect();
 setInterval(() => {
-  if (stream.readyState === EventSource.CLOSED) connect();
-  refresh();
-}, POLL_MS);
-addEventListener('focus', refresh);
-addEventListener('online', refresh);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  // A socket that has gone quiet is dead even if the browser hasn't noticed.
+  if (socket && socket.readyState === WebSocket.OPEN && Date.now() - lastHeard > SILENT_LIMIT_MS) {
+    const dead = socket;
+    socket = null;
+    dead.close();
+    setLive(false, 'The connection went quiet, reconnecting');
+    connect();
+  }
+}, 5000);
+setInterval(refresh, POLL_MS);
+setTimeout(() => { if (!hasLoaded) refresh(); }, 2500); // if the socket can't open, show the desk anyway
+for (const type of ['focus', 'online']) addEventListener(type, () => { reconnectNow(); refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { reconnectNow(); refresh(); } });
 addEventListener('resize', () => {
   for (const t of tickets.values()) if (t.state === 'desk') place(t);
   sizeDesk();
