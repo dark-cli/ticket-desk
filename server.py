@@ -250,6 +250,7 @@ class Bus:
 
 
 desk = None
+page = b""  # read once at startup: a page being edited on disk never reaches an open browser
 bus = Bus()
 
 
@@ -291,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def send_page(self):
-        body = (ROOT / "index.html").read_bytes()
+        body = page
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -435,7 +436,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global desk
+    global desk, page
+    page = (ROOT / "index.html").read_bytes()
     desk = Desk(DATA / "desk.sqlite3")
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Ticket Desk on http://{HOST}:{PORT}", flush=True)

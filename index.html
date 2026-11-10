@@ -15,8 +15,13 @@
   --chip-text: #f6efe2;
   --focus: #ffc93c;
   --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", Menlo, Consolas, monospace;
-  --ticket-width: 272px;
+  /* One printer dot on screen. 80 mm paper is 640 dots across; the print area is 576.
+     .625 and .5 keep the logo's 8 x 16-dot cells on whole pixels. */
+  --dot: .625px;
+  --ticket-width: calc(640 * var(--dot));
+  --station: calc(var(--ticket-width) + 40px);
 }
+@media (max-width: 1000px) { :root { --dot: .5px; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
@@ -44,7 +49,7 @@ button:hover { background: #3c352d; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-#app { display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: 100dvh; }
+#app { display: grid; grid-template-columns: var(--station) minmax(0, 1fr); min-height: 100dvh; }
 
 /* Printer and tray */
 #station {
@@ -55,9 +60,9 @@ button:disabled { opacity: .55; cursor: default; }
 }
 #printer {
   position: relative; z-index: 5; flex: none;
-  margin: 12px 14px 0; padding: 12px 16px 20px;
+  margin: 12px 14px 0 0; padding: 12px 16px 20px;
   background: linear-gradient(#4b4b48, #2c2c2a);
-  border-radius: 10px 10px 4px 4px;
+  border-radius: 0 10px 4px 0;
   box-shadow: 0 6px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18);
   display: flex; align-items: center; justify-content: space-between;
   font-size: 12px; letter-spacing: .22em; color: #d9d6cc;
@@ -67,16 +72,16 @@ button:disabled { opacity: .55; cursor: default; }
 #led.printing { background: var(--focus); box-shadow: 0 0 8px var(--focus); animation: blink .18s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .35; } }
 #printer .slot {
-  position: absolute; inset-inline: 22px; bottom: 7px; height: 5px;
+  position: absolute; inset-inline: 8px; bottom: 7px; height: 5px;
   border-radius: 3px; background: #0a0a0a;
   box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255,255,255,.14);
 }
 #tray {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 0 0 90px;
+  padding: 0 14px 90px 0;
   display: flex; flex-direction: column; align-items: center; gap: 16px;
 }
-.tray-label { flex: none; margin: 0; padding: 6px 0 8px; text-align: center; font-size: 11px; letter-spacing: .14em; color: #bfb29c; position: relative; z-index: 4; }
+.tray-label { flex: none; margin: 0; padding: 6px 14px 8px 0; text-align: center; font-size: 11px; letter-spacing: .14em; color: #bfb29c; position: relative; z-index: 4; }
 
 /* Desk */
 #desk { position: relative; isolation: isolate; min-height: 100dvh; overflow: hidden; }
@@ -86,11 +91,12 @@ button:disabled { opacity: .55; cursor: default; }
 }
 #controls {
   position: fixed; z-index: 9000; inset-block-start: 12px; inset-inline-end: 14px;
+  max-width: calc(100vw - var(--station) - 28px);
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end;
 }
 #controls button.attention { background: var(--focus); color: #241a00; border-color: var(--focus); font-weight: 700; }
 #welcome {
-  position: fixed; z-index: 9500; inset-block-start: 64px; inset-inline-start: calc(340px + (100vw - 340px) / 2);
+  position: fixed; z-index: 9500; inset-block-start: 64px; inset-inline-start: calc(var(--station) + (100vw - var(--station)) / 2);
   transform: translateX(-50%);
   width: min(420px, calc(100vw - 32px));
   background: var(--paper); color: var(--ink);
@@ -101,19 +107,44 @@ button:disabled { opacity: .55; cursor: default; }
 #welcome p { margin: 0 0 12px; }
 #welcome button { background: var(--ink); font-size: 14px; padding: 10px 14px; font-weight: 700; }
 #welcome[hidden] { display: none; }
+#sound-hint { flex: none; align-self: center; margin: 0 14px 8px 0; background: var(--focus); color: #241a00; border-color: var(--focus); font-weight: 700; }
+#sound-hint[hidden] { display: none; }
 
 /* Trash bin */
-#bin {
-  position: fixed; z-index: 8000; inset-block-end: 16px; inset-inline-end: 18px;
-  width: 92px; height: 112px; padding: 6px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  background: rgba(20,15,10,.62); border-radius: 10px; font-size: 11px;
-  transition: transform .12s, background .12s;
+.bin-part {
+  position: fixed; z-index: 8000; inset-block-end: 12px; inset-inline-end: 18px;
+  width: 96px; height: 124px; padding: 0; margin: 0;
+  background: none; border: 0; border-radius: 8px;
+  transform-origin: 50% 88%; transition: transform .14s;
 }
-#bin svg { width: 54px; height: 64px; }
-#bin.hot { transform: scale(1.14) rotate(-3deg); background: var(--red); }
-#bin.gulp { animation: gulp .3s ease-out; }
-@keyframes gulp { 40% { transform: scale(1.1, .9); } 70% { transform: scale(.96, 1.05); } }
+#bin:hover { background: none; }
+.bin-part svg { position: absolute; top: 12px; inset-inline-start: 8px; width: 80px; height: 92px; overflow: visible; transition: filter .14s; }
+#bin-front { z-index: 8001; pointer-events: none; }
+#bin-label {
+  position: absolute; bottom: 0; inset-inline: 0; margin-inline: auto; width: fit-content;
+  padding: 2px 7px; border-radius: 3px; background: rgba(20,15,10,.72); font-size: 11px;
+}
+.bin-part.hot { transform: scale(1.1); z-index: 8700; } /* above the ticket being dragged, or it hides the bin */
+.bin-part.hot svg { filter: drop-shadow(0 0 8px var(--focus)); }
+#lid { transform-box: view-box; transform-origin: 71px 24px; transition: transform .24s cubic-bezier(.34, 1.56, .64, 1); }
+#bin.open #lid { transform: rotate(46deg); }
+#bin-paper { opacity: 0; }
+#bin.has-paper #bin-paper { opacity: 1; }
+.bin-part.gulp { animation: gulp .44s ease-out; }
+@keyframes gulp {
+  25% { transform: scale(1.09, .9) rotate(-2deg); }
+  55% { transform: scale(.96, 1.06) rotate(1.5deg); }
+  80% { transform: scale(1.02, .98); }
+}
+
+/* Crumpling: tiles of the ticket's own paper, folding into a wad */
+#drag-layer > .crumple, #drag-layer > .ball { position: fixed; pointer-events: none; }
+.crumple { perspective: 620px; }
+.crumple-tile { position: absolute; inset: 0; }
+.crumple-tile .paper { position: absolute; inset: 0; margin: 0; color: var(--ink); }
+.crumple-shade { position: absolute; inset: 0; opacity: 0; }
+.ball { width: 46px; height: 46px; }
+.ball svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 4px 3px rgba(0,0,0,.38)); }
 
 /* Tickets */
 .ticket {
@@ -128,8 +159,10 @@ button:disabled { opacity: .55; cursor: default; }
 @keyframes flash { 0%, 40% { background-color: #ffe9a3; } }
 .paper {
   background: var(--paper);
-  padding: 20px 18px 24px;
-  font-size: 13px; line-height: 1.45;
+  /* The printer's own measures: font A is 12 x 24 dots on a 34-dot line. */
+  --line: calc(34 * var(--dot));
+  padding: calc(44 * var(--dot)) calc(32 * var(--dot)) calc(3 * var(--line));
+  font-size: calc(20 * var(--dot)); line-height: var(--line);
   --saw: 12px;
   -webkit-mask:
     conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--saw) 51% repeat-x,
@@ -139,25 +172,24 @@ button:disabled { opacity: .55; cursor: default; }
     conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--saw) 51% repeat-x;
 }
 .head { text-align: center; touch-action: none; }
-.badge {
-  display: inline-block; padding: 3px 12px; font-weight: 800; letter-spacing: .16em; font-size: 13px;
-  background: var(--ink); color: var(--paper);
-}
-.kind-URGENT .badge { background: var(--red); }
-.kind-DONE .badge { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
-.kind-FYI .badge { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--faded); font-weight: 600; }
-.stamp { margin-top: 8px; font-size: 11px; color: var(--faded); letter-spacing: .03em; }
-.rule { border: 0; border-top: 1px dashed #8a857a; margin: 10px 0; }
-.title { font-size: 15px; line-height: 1.32; margin: 0 0 6px; font-weight: 800; overflow-wrap: anywhere; }
-.line { margin: 0; min-height: 1.45em; overflow-wrap: anywhere; white-space: pre-wrap; }
-.sender { margin-top: 10px; font-size: 10px; color: var(--faded); overflow-wrap: anywhere; }
-.barcode { height: 24px; margin-top: 8px; }
+.logo { display: block; width: calc(144 * var(--dot)); height: calc(96 * var(--dot)); margin-inline: auto; fill: var(--ink); shape-rendering: crispEdges; }
+#desk .logo { shape-rendering: geometricPrecision; } /* tilted paper: straight edges beat stair-steps */
+.printed-name { margin-top: var(--line); font-size: calc(40 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
+.stamp, .rule { text-align: center; white-space: pre; overflow: hidden; }
+.mark { height: calc(56 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
+.mark span { display: inline-block; transform: scaleY(2); }
+.title, .body { max-width: 42ch; }
+.title { font-size: inherit; line-height: inherit; font-weight: 800; margin: var(--line) 0 0; overflow-wrap: anywhere; }
+.body { margin-top: var(--line); }
+.line { margin: 0; min-height: var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.closing { margin-top: var(--line); }
+.sender { margin-top: var(--line); font-size: 10px; line-height: 1.4; color: var(--faded); text-align: center; overflow-wrap: anywhere; }
 .ticket.open .body, .ticket.open .thread { user-select: text; -webkit-user-select: text; cursor: text; }
 
 .thread:empty { display: none; }
-.thread { margin-top: 12px; padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; }
+.thread { margin-top: var(--line); padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; line-height: 1.4; }
 .note-meta { font-size: 10px; letter-spacing: .05em; color: var(--faded); font-weight: 700; }
-.note-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.agent { padding-inline-start: 9px; border-inline-start: 3px solid var(--ink); }
 
 .composer { margin-top: 12px; display: grid; gap: 6px; }
@@ -189,6 +221,9 @@ dialog {
 dialog::backdrop { background: rgba(10,7,4,.55); }
 .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 2px solid var(--ink); position: sticky; top: 0; background: var(--paper); }
 .dlg-head h2 { margin: 0; font-size: 15px; letter-spacing: .1em; }
+#sound-list { display: grid; gap: 10px; padding: 16px; font-size: 12px; }
+#sound-list p { margin: 0; color: var(--faded); }
+#sound-list div { display: flex; flex-wrap: wrap; gap: 6px; }
 #trash-list { list-style: none; margin: 0; padding: 0 16px 12px; }
 #trash-list li { padding: 11px 0; border-bottom: 1px dashed #8a857a; }
 #trash-list .row-title { font-weight: 800; overflow-wrap: anywhere; }
@@ -201,18 +236,18 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
 }
 #toast:empty { display: none; }
 
-@media (max-width: 760px) {
+@media (max-width: 620px) {
   #app { display: block; }
   #station { position: static; height: auto; box-shadow: none; }
-  #printer { margin-top: 62px; }
+  #printer { margin: 108px 14px 0 0; }
   #tray { overflow: visible; padding-bottom: 12px; }
   #tray:has(.ticket), #tray:has(.feed) { padding-bottom: 20px; }
   #desk { min-height: 60dvh; border-top: 1px solid rgba(255,255,255,.1); padding-bottom: 120px; }
-  #controls { inset-inline: 10px; justify-content: flex-start; }
+  #controls { inset-inline: 10px; justify-content: flex-start; max-width: none; }
   #welcome { inset-inline-start: 50%; top: 120px; }
   button { min-height: 38px; }
-  #bin { width: 72px; height: 90px; }
-  #bin svg { width: 40px; height: 46px; }
+  .bin-part { width: 76px; height: 98px; }
+  .bin-part svg { top: 8px; inset-inline-start: 8px; width: 60px; height: 69px; }
   .actions button { padding: 6px 7px; }
   .ticket { cursor: default; }
 }
@@ -230,6 +265,7 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
       <div class="slot"></div>
     </div>
     <p class="tray-label" id="tray-label">TRAY EMPTY</p>
+    <button id="sound-hint" type="button" hidden>Click to enable sound</button>
     <section id="tray" aria-labelledby="tray-label"></section>
   </aside>
   <main id="desk" aria-label="Your desk">
@@ -239,6 +275,7 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
 
 <div id="controls">
   <button id="sound-btn" type="button"></button>
+  <button id="preview-btn" type="button">Hear the sounds</button>
   <button id="notify-btn" type="button"></button>
 </div>
 
@@ -248,12 +285,80 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
   <button id="welcome-btn" type="button">Switch on sound and notifications</button>
 </section>
 
-<button id="bin" type="button" aria-label="Open the trash">
-  <svg viewBox="0 0 54 64" aria-hidden="true" fill="none" stroke="#e9e2d2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M6 15h42M20 15V7h14v8M11 15l4 44h24l4-44M21 26l1 23M33 26l-1 23M27 26v23"/>
+<button id="bin" class="bin-part" type="button" aria-label="Open the trash">
+  <svg viewBox="0 0 80 92" aria-hidden="true">
+    <defs>
+      <linearGradient id="bin-metal" x1="0" x2="1">
+        <stop offset="0" stop-color="#27322d"/><stop offset=".3" stop-color="#62756b"/>
+        <stop offset=".62" stop-color="#37463f"/><stop offset="1" stop-color="#1b2320"/>
+      </linearGradient>
+      <linearGradient id="bin-lid-metal" x1="0" x2="1">
+        <stop offset="0" stop-color="#36443d"/><stop offset=".32" stop-color="#7d9085"/>
+        <stop offset=".7" stop-color="#45564d"/><stop offset="1" stop-color="#27322d"/>
+      </linearGradient>
+      <linearGradient id="bin-steel" x1="0" x2="1">
+        <stop offset="0" stop-color="#7a857d"/><stop offset=".34" stop-color="#ecefe6"/><stop offset="1" stop-color="#69736c"/>
+      </linearGradient>
+      <radialGradient id="bin-shadow">
+        <stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+      </radialGradient>
+      <clipPath id="bin-mouth"><ellipse cx="40" cy="26" rx="30" ry="7.5"/></clipPath>
+    </defs>
+    <ellipse cx="40" cy="86" rx="35" ry="7" fill="url(#bin-shadow)"/>
+    <ellipse cx="40" cy="26" rx="30" ry="7.5" fill="#0b0e0c"/>
+    <g id="bin-paper" clip-path="url(#bin-mouth)">
+      <path d="M20 34l5-10 9-3 7 6 1 8z" fill="#e9e3d3"/><path d="M25 24l9-3-3 8z" fill="#fbf8ef"/>
+      <path d="M40 35l5-11 10-1 6 7-2 7z" fill="#d6cfbd"/><path d="M45 24l10-1-4 8z" fill="#f3eee1"/>
+    </g>
+    <path d="M10 26Q40 11 70 26" fill="none" stroke="url(#bin-steel)" stroke-width="2.5" stroke-linecap="round"/>
+    <g id="bin-body">
+      <path d="M10 26Q40 41 70 26L63 82Q40 92 17 82Z" fill="url(#bin-metal)"/>
+      <g fill="none" stroke-width="1.6" stroke-linecap="round">
+        <g stroke="#0f1412" stroke-opacity=".55">
+          <path d="M22 32L26 79"/><path d="M31 34L33.5 81"/><path d="M40 34.5V82"/><path d="M49 34L46.5 81"/><path d="M58 32L54 79"/>
+        </g>
+        <g stroke="#fff" stroke-opacity=".13" transform="translate(1.7)">
+          <path d="M22 32L26 79"/><path d="M31 34L33.5 81"/><path d="M40 34.5V82"/><path d="M49 34L46.5 81"/><path d="M58 32L54 79"/>
+        </g>
+      </g>
+      <path d="M16.4 77Q40 87 63.6 77L63 82Q40 92 17 82Z" fill="#0f1412" fill-opacity=".6"/>
+      <path d="M10 26Q40 41 70 26" fill="none" stroke="url(#bin-steel)" stroke-width="3.2" stroke-linecap="round"/>
+    </g>
+    <g id="lid">
+      <path d="M8 24Q40 39 72 24Q40 8 8 24Z" fill="url(#bin-lid-metal)"/>
+      <path d="M8 24Q40 39 72 24" fill="none" stroke="url(#bin-steel)" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M15 22Q40 12 65 22" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.4" stroke-linecap="round"/>
+      <ellipse cx="40" cy="21" rx="9" ry="3.6" fill="#3c4a43"/>
+      <ellipse cx="40" cy="19" rx="7" ry="3" fill="url(#bin-steel)"/>
+    </g>
   </svg>
   <span id="bin-label">Trash</span>
 </button>
+<div id="bin-front" class="bin-part" aria-hidden="true">
+  <svg viewBox="0 0 80 92"><use href="#bin-body"/></svg>
+</div>
+
+<template id="ball-tpl">
+  <div class="ball" aria-hidden="true">
+    <svg viewBox="0 0 60 60">
+      <path fill="#f3eee1" d="M12 10L24 4L37 6L49 11L56 24L54 38L47 50L33 56L20 54L9 46L4 32L6 18Z"/>
+      <g stroke="#8d8368" stroke-opacity=".55" stroke-width=".7" stroke-linejoin="round">
+        <path fill="#fffdf6" d="M12 10L24 4L22 18Z"/><path fill="#f7f2e6" d="M24 4L37 6L38 16L22 18Z"/>
+        <path fill="#ebe5d6" d="M37 6L49 11L38 16Z"/><path fill="#dcd5c3" d="M49 11L56 24L45 30L38 16Z"/>
+        <path fill="#c8c0ac" d="M56 24L54 38L45 30Z"/><path fill="#b3aa94" d="M54 38L47 50L36 44L45 30Z"/>
+        <path fill="#a79e87" d="M47 50L33 56L36 44Z"/><path fill="#bdb49e" d="M33 56L20 54L21 42L36 44Z"/>
+        <path fill="#d1cab7" d="M20 54L9 46L21 42Z"/><path fill="#e4decd" d="M9 46L4 32L14 30L21 42Z"/>
+        <path fill="#f3eee1" d="M4 32L6 18L14 30Z"/><path fill="#fbf7ec" d="M6 18L12 10L22 18L14 30Z"/>
+        <path fill="#fffdf6" d="M22 18L38 16L30 30Z"/><path fill="#e6e0d0" d="M38 16L45 30L30 30Z"/>
+        <path fill="#c6bea9" d="M45 30L36 44L30 30Z"/><path fill="#d8d1be" d="M36 44L21 42L30 30Z"/>
+        <path fill="#ece6d7" d="M21 42L14 30L30 30Z"/><path fill="#f7f3e8" d="M14 30L22 18L30 30Z"/>
+      </g>
+      <g stroke="#1d1c19" stroke-opacity=".62" stroke-width="1.3" stroke-linecap="round">
+        <path d="M26 10L34 11"/><path d="M25 13L31 13.5"/><path d="M34 24L41 26"/><path d="M12 36L17 39"/><path d="M28 48L34 49"/>
+      </g>
+    </svg>
+  </div>
+</template>
 
 <div id="drag-layer"></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -267,10 +372,26 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
   <p id="trash-empty">The trash is empty.</p>
 </dialog>
 
+<dialog id="sound-view" aria-labelledby="sound-title">
+  <div class="dlg-head">
+    <h2 id="sound-title">SOUNDS</h2>
+    <button id="sound-close" type="button">Close</button>
+  </div>
+  <div id="sound-list">
+    <p>Plays each sound once, even with the sound off.</p>
+    <div>
+      <button type="button" data-sound="print">Printing</button>
+      <button type="button" data-sound="land">Landing on the desk</button>
+      <button type="button" data-sound="crumple">Crumple</button>
+      <button type="button" data-sound="drop">Into the bin</button>
+    </div>
+  </div>
+</dialog>
+
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const tray = $('#tray'), desk = $('#desk'), dragLayer = $('#drag-layer'), bin = $('#bin'), led = $('#led');
+const tray = $('#tray'), desk = $('#desk'), dragLayer = $('#drag-layer'), bin = $('#bin'), binFront = $('#bin-front'), led = $('#led');
 const tickets = new Map();
 const els = new Map();
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -307,78 +428,179 @@ function toast(text) {
 // ── Sound: everything is calculated here, no audio files ─────────────
 let audio = null;
 try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-let soundOn = store.get('td-sound') !== 'off';
+// A new key: the old one could hold an "off" that a click meant to unlock had written by mistake.
+let soundOn = store.get('td-sound-on') !== 'off';
+let pendingSound = null;  // a print that arrived while the browser still had audio locked
+let nextPrintAt = 0;      // on the audio clock, so prints follow each other in any tab
+let lockedAtPress = false;
 
-function pcm(seconds, fill) {
+// Tune by ear here. level = the loudest point of each sound (1 is full scale).
+const SOUNDS = {
+  print: { fill: fillPrint, seconds: 1.25, level: 0.2 },
+  land: { fill: fillLand, seconds: 0.18, level: 0.15 },
+  crumple: { fill: fillCrumple, seconds: 0.56, level: 0.17 },
+  drop: { fill: fillDrop, seconds: 0.24, level: 0.15 },
+};
+const MOTOR_HZ = 295;     // the whirr's pitch
+const STEPS_PER_SEC = 56; // how fast the motor's steps tick by
+const PAPER_FEED = 1.0;   // how much soft paper hiss under the whirr
+const TEAR_SECONDS = 0.11;
+const CRUMPLE_TOP_HZ = 3200; // lower is duller, higher is crisper
+
+const onePole = (hz, rate) => 1 - Math.exp(-2 * Math.PI * hz / rate);
+const smooth = x => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+
+function pcm(seconds, fill, level) {
   const rate = audio.sampleRate, data = new Float32Array(Math.floor(rate * seconds));
   fill(data, rate);
   let peak = 0;
   for (const v of data) peak = Math.max(peak, Math.abs(v));
-  if (peak > 0) for (let i = 0; i < data.length; i++) data[i] *= 0.62 / peak;
+  if (peak > 0) for (let i = 0; i < data.length; i++) data[i] *= level / peak;
   const buffer = audio.createBuffer(1, data.length, rate);
   buffer.copyToChannel(data, 0);
   return buffer;
 }
 function fillPrint(data, rate) {
-  // A print head firing in rows, a stepper motor feeding the paper, then the cutter.
-  const n = data.length, cutter = Math.floor(rate * 0.14), feed = n - cutter;
-  const rowLen = Math.floor(rate * 0.058), fireLen = Math.floor(rowLen * 0.68);
-  const strike = Math.max(1, Math.floor(rate / 1150));
-  let lowpass = 0, ring = 0, ringVel = 0;
-  const ringW = 2 * Math.PI * 2600 / rate;
-  for (let i = 0; i < feed; i++) {
-    const inRow = i % rowLen, sinceStrike = inRow % strike;
-    let dry = 0;
-    if (inRow < fireLen) {
-      const fired = (Math.floor(inRow / strike) * 7 + Math.floor(i / rowLen) * 13) % 11 > 2;
-      if (fired) dry += Math.exp(-sinceStrike / (rate * 0.00045)) * (0.55 + Math.random() * 0.45);
-      dry += (Math.random() - 0.5) * 0.06;
-    }
-    // The row advance: a low thump.
-    dry += Math.sin(2 * Math.PI * 165 * inRow / rate) * Math.exp(-inRow / (rate * 0.007)) * 0.55;
-    // The motor's whine, with a slow wobble.
-    const phase = 2 * Math.PI * (510 + 14 * Math.sin(i / rate * 31)) * i / rate;
-    dry += Math.sign(Math.sin(phase)) * 0.028;
-    // A small resonant body for the strikes.
-    ringVel += (dry - ring) * ringW * ringW - ringVel * 0.09;
-    ring += ringVel;
-    lowpass += (dry + ring * 0.5 - lowpass) * 0.72;
-    const fade = Math.min(1, i / (rate * 0.02), (feed - i) / (rate * 0.02));
-    data[i] = lowpass * fade;
+  // A stepper motor's soft whirr, paper sliding under it, then a small tear.
+  const n = data.length, tearLen = Math.floor(rate * TEAR_SECONDS);
+  const motorLen = n - tearLen - Math.floor(rate * 0.02);
+  const low = onePole(520, rate), high = onePole(2300, rate), tone = onePole(3800, rate);
+  const stepEvery = Math.floor(rate / STEPS_PER_SEC);
+  let a = 0, b = 0, soft = 0, phase = 0, stepAt = 0, wobble = 1;
+  for (let i = 0; i < motorLen; i++) {
+    const t = i / rate, left = (motorLen - i) / rate;
+    const spin = smooth(t / 0.06) * smooth(left / 0.09);
+    if (i - stepAt >= stepEvery) { stepAt = i; wobble = 1 + (Math.random() - 0.5) * 0.03; }
+    const since = (i - stepAt) / rate;
+    phase += 2 * Math.PI * MOTOR_HZ * (0.72 + 0.28 * spin) * wobble / rate;
+    const whirr = 0.5 * Math.sin(phase) + 0.27 * Math.sin(2 * phase) + 0.13 * Math.sin(3 * phase) + 0.05 * Math.sin(5 * phase);
+    const pulse = 0.62 + 0.38 * Math.exp(-since / 0.0045);
+    const noise = Math.random() * 2 - 1;
+    a += (noise - a) * low;
+    b += (noise - b) * high;
+    const paper = (b - a) * (0.85 + 0.15 * Math.sin(t * 37)) * PAPER_FEED;
+    const tick = Math.sin(2 * Math.PI * 1150 * since) * Math.exp(-since / 0.0022) * 0.16;
+    soft += ((whirr * pulse * 0.62 + paper + tick) * spin - soft) * tone;
+    data[i] = soft;
   }
-  // The cutter: a short rasp.
-  for (let i = 0; i < cutter; i++) {
-    const t = i / cutter;
-    data[feed + i] = (Math.random() - 0.5) * 0.75 * Math.sin(Math.PI * t) * (0.6 + 0.4 * Math.sign(Math.sin(i / rate * 2 * Math.PI * 210)));
+  const lo = onePole(800, rate), hi = onePole(3400, rate), tearStart = n - tearLen;
+  let c = 0, d = 0;
+  for (let j = 0; j < tearLen; j++) {
+    const x = j / tearLen, noise = Math.random() * 2 - 1;
+    c += (noise - c) * lo;
+    d += (noise - d) * hi;
+    const rasp = 0.65 + 0.35 * Math.sin(2 * Math.PI * 190 * j / rate);
+    data[tearStart + j] = (d - c) * smooth(x / 0.1) * (1 - x) * (1 - x) * rasp * 1.5;
+  }
+  // Take the edge off the whole sound: two more low-pass stages.
+  const top = onePole(5200, rate);
+  let s1 = 0, s2 = 0;
+  for (let i = 0; i < n; i++) {
+    s1 += (data[i] - s1) * top;
+    s2 += (s1 - s2) * top;
+    data[i] = s2;
+  }
+}
+function fillLand(data, rate) {
+  // A sheet settling on wood: a low, short thump and a breath of paper.
+  const n = data.length, lo = onePole(380, rate), hi = onePole(1900, rate);
+  let a = 0, b = 0, phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, noise = Math.random() * 2 - 1;
+    phase += 2 * Math.PI * (88 + 48 * Math.exp(-t / 0.02)) / rate;
+    a += (noise - a) * lo;
+    b += (noise - b) * hi;
+    const sound = Math.sin(phase) * Math.exp(-t / 0.035) * 0.8 + (b - a) * Math.exp(-t / 0.014) * 2.6;
+    data[i] = sound * Math.min(1, t / 0.0015) * smooth((n - i) / (rate * 0.03));
   }
 }
 function fillCrumple(data, rate) {
-  // Paper crackle: irregular short bursts, thinning out.
-  let next = 0, level = 0, prev = 0;
-  for (let i = 0; i < data.length; i++) {
-    if (i >= next) {
-      level = 0.35 + Math.random() * 0.65;
-      next = i + Math.floor(rate * (0.004 + Math.random() * 0.03) * (1 + 2 * i / data.length));
+  // Paper crackle gathered around the folds of the animation.
+  const n = data.length, envelope = new Float32Array(n);
+  const burst = (at, amp, tau) => {
+    const start = Math.floor(at * rate), length = Math.floor(tau * rate * 5);
+    const attack = Math.max(1, Math.floor(rate * 0.0012));
+    for (let k = 0; k < length && start + k < n; k++) {
+      if (start + k >= 0) envelope[start + k] += amp * Math.min(1, k / attack) * Math.exp(-k / (tau * rate));
     }
-    level *= 1 - 1 / (rate * 0.005);
+  };
+  for (const fold of [0.02, 0.13, 0.27, 0.42]) {
+    for (let k = 0; k < 11; k++) burst(fold + Math.random() * 0.1, 0.3 + Math.random() * 0.7, 0.003 + Math.random() * 0.007);
+  }
+  for (let k = 0; k < 24; k++) burst(Math.random() * 0.5, 0.1 + Math.random() * 0.15, 0.004);
+  const lo = onePole(450, rate), hi = onePole(3600, rate), soften = onePole(CRUMPLE_TOP_HZ, rate);
+  let a = 0, b = 0, s1 = 0, s2 = 0, s3 = 0;
+  for (let i = 0; i < n; i++) {
     const noise = Math.random() * 2 - 1;
-    data[i] = (noise - prev * 0.6) * level * (1 - i / data.length);
-    prev = noise;
+    a += (noise - a) * lo;
+    b += (noise - b) * hi;
+    const rustle = 0.09 * smooth(i / (rate * 0.03));
+    const dry = (b - a) * (Math.min(1.5, envelope[i]) + rustle);
+    // Three gentle low-pass stages after the envelope, so the snaps stay soft.
+    s1 += (dry - s1) * soften;
+    s2 += (s1 - s2) * soften;
+    s3 += (s2 - s3) * soften;
+    data[i] = s3 * smooth((n - i) / (rate * 0.06));
   }
 }
-function play(fill, seconds) {
-  if (!soundOn || !audio || audio.state !== 'running') return;
-  const source = audio.createBufferSource();
-  source.buffer = pcm(seconds, fill);
-  source.connect(audio.destination);
-  source.start();
+function fillDrop(data, rate) {
+  // A paper ball tapping the bottom of the bin, and the lid settling.
+  const n = data.length, lo = onePole(900, rate);
+  let a = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, noise = Math.random() * 2 - 1;
+    a += (noise - a) * lo;
+    let sound = Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t / 0.03) + 0.4 * Math.sin(2 * Math.PI * 340 * t) * Math.exp(-t / 0.02);
+    sound += a * Math.exp(-t / 0.012) * 2;
+    const sinceLid = t - 0.12;
+    if (sinceLid > 0) sound += Math.sin(2 * Math.PI * 610 * sinceLid) * Math.exp(-sinceLid / 0.012) * 0.28 * Math.min(1, sinceLid / 0.001);
+    data[i] = sound * Math.min(1, t / 0.0015) * smooth((n - i) / (rate * 0.03));
+  }
+}
+async function audioReady() {
+  if (!audio) return false;
+  if (audio.state !== 'running') {
+    // With no click yet, resume() stays pending for ever: don't wait on it for long.
+    await Promise.race([audio.resume().catch(() => {}), new Promise(done => setTimeout(done, 120))]);
+  }
+  return audio.state === 'running';
+}
+// The one way every sound is played, live or preview. It never waits on an animation.
+async function play(name, options = {}) {
+  if (!soundOn && !options.preview) return;
+  try {
+    if (!(await audioReady())) {
+      if (name === 'print' && !options.preview) { pendingSound = { name, options }; drawControls(); }
+      return;
+    }
+    const sound = SOUNDS[name], seconds = options.seconds || sound.seconds;
+    const source = audio.createBufferSource();
+    source.buffer = pcm(seconds, sound.fill, sound.level);
+    source.connect(audio.destination);
+    let at = audio.currentTime + 0.01;
+    if (name === 'print') { at = Math.max(at, nextPrintAt); nextPrintAt = at + seconds; }
+    source.start(at);
+  } catch (error) {
+    console.error('Ticket Desk: sound failed', error);
+  }
 }
 function arm() {
-  if (audio && audio.state === 'suspended') audio.resume().then(drawControls, () => {});
+  if (audio && audio.state !== 'running') audio.resume().catch(() => {});
 }
-addEventListener('pointerdown', arm, true);
-addEventListener('keydown', arm, true);
-if (audio) audio.addEventListener('statechange', drawControls);
+function notePress() { lockedAtPress = !!audio && audio.state !== 'running'; }
+addEventListener('pointerdown', notePress, true);
+addEventListener('keydown', notePress, true);
+// Different browsers count different events as the click that allows audio.
+for (const type of ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchend', 'keydown']) addEventListener(type, arm, true);
+if (audio) audio.addEventListener('statechange', () => {
+  drawControls();
+  if (audio.state === 'running' && pendingSound) {
+    const { name, options } = pendingSound;
+    pendingSound = null;
+    play(name, options);
+  }
+  drawControls();
+});
 
 // ── Controls ─────────────────────────────────────────────────────────
 const canNotify = 'Notification' in window;
@@ -388,7 +610,8 @@ function drawControls() {
   if (!audio) { s.textContent = 'No sound here'; s.disabled = true; }
   else if (!soundOn) s.textContent = 'Sound: off';
   else if (audio.state === 'running') s.textContent = 'Sound: on';
-  else { s.textContent = 'Sound: click to arm'; s.classList.add('attention'); }
+  else { s.textContent = 'Click to enable sound'; s.classList.add('attention'); }
+  $('#sound-hint').hidden = !(pendingSound && soundOn && audio && audio.state !== 'running');
 
   const n = $('#notify-btn');
   n.classList.remove('attention');
@@ -408,17 +631,29 @@ async function askNotifications() {
   drawControls();
 }
 $('#sound-btn').addEventListener('click', () => {
-  if (audio && audio.state !== 'running') { arm(); if (soundOn) return; }
+  // The press that unlocks audio must not also turn the sound off: by the time this
+  // click arrives, that same press has already made the audio run.
+  if (soundOn && (lockedAtPress || !audio || audio.state !== 'running')) { arm(); return; }
   soundOn = !soundOn;
-  store.set('td-sound', soundOn ? 'on' : 'off');
+  store.set('td-sound-on', soundOn ? 'on' : 'off');
+  if (!soundOn) pendingSound = null;
   drawControls();
 });
 $('#notify-btn').addEventListener('click', askNotifications);
 $('#welcome-btn').addEventListener('click', async () => {
   store.set('td-switched-on', '1');
   $('#welcome').hidden = true;
-  if (audio) { await audio.resume().catch(() => {}); play(fillPrint, 0.7); }
+  if (audio) { await audio.resume().catch(() => {}); play('print'); }
   await askNotifications();
+});
+$('#preview-btn').addEventListener('click', () => $('#sound-view').showModal());
+$('#sound-close').addEventListener('click', () => $('#sound-view').close());
+$('#sound-list').addEventListener('click', async e => {
+  const name = e.target.dataset.sound;
+  if (!name || !audio) return;
+  await audio.resume().catch(() => {});
+  drawControls();
+  play(name, { preview: true });
 });
 if (!store.get('td-switched-on')) $('#welcome').hidden = false;
 drawControls();
@@ -434,9 +669,26 @@ function notify(title, body, tag) {
 
 // ── Building a ticket ────────────────────────────────────────────────
 function fmtStamp(iso) {
+  // The printer's "%a %d %b, %I:%M %p": Tue 10 Nov, 07:26 PM
   const d = new Date(iso);
-  const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  return date + '  ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const part = options => d.toLocaleString('en-GB', options);
+  const clock = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+  return `${part({ weekday: 'short' })} ${part({ day: '2-digit' })} ${part({ month: 'short' })}, ${clock}`;
+}
+const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', DONE: '* DONE *', FYI: '- FYI -' };
+const PRINTER_RULE = '='.repeat(42);
+// The mascot from the real printer's raster, 144 x 96 dots, as rectangles.
+const MASCOT = 'M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z';
+function mascot() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'logo');
+  svg.setAttribute('viewBox', '0 0 144 96');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', MASCOT);
+  svg.append(path);
+  return svg;
 }
 const fmtTime = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const number = id => '#' + String(id).padStart(4, '0');
@@ -453,22 +705,6 @@ function button(text, onClick) {
   b.addEventListener('click', e => { e.stopPropagation(); onClick(); });
   return b;
 }
-function barcode(id) {
-  // Bars seeded from the id: same ticket, same barcode.
-  let seed = (id * 2654435761) >>> 0, x = 0;
-  const stops = [];
-  while (x < 100) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const w = 0.5 + (seed >>> 28) / 6;
-    stops.push(`#1d1c19 ${x.toFixed(1)}% ${(x + w).toFixed(1)}%`);
-    x += w;
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const gap = 0.5 + (seed >>> 28) / 7;
-    stops.push(`transparent ${x.toFixed(1)}% ${(x + gap).toFixed(1)}%`);
-    x += gap;
-  }
-  return `linear-gradient(90deg, ${stops.join(', ')})`;
-}
 function build(t) {
   const el = mk('article', `ticket kind-${t.kind}`);
   el.dataset.id = t.id;
@@ -476,15 +712,18 @@ function build(t) {
   el.setAttribute('aria-label', `${t.kind} ticket ${number(t.id)}: ${t.title}`);
 
   const paper = mk('div', 'paper');
+  // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
   const head = mk('header', 'head');
-  head.append(mk('span', 'badge', t.kind), mk('div', 'stamp', `${number(t.id)}  ${fmtStamp(t.createdAt)}`));
+  const mark = mk('div', 'mark');
+  mark.append(mk('span', '', MARKS[t.kind]));
+  head.append(mascot(), mk('div', 'printed-name', 'CLAUDE'), mk('div', 'stamp', fmtStamp(t.createdAt)), mk('div', 'rule', PRINTER_RULE), mark);
   const body = mk('div', 'body');
   for (const line of t.lines) body.append(autoDir(mk('p', 'line', line)));
-  const barcodeEl = mk('div', 'barcode');
-  barcodeEl.style.backgroundImage = barcode(t.id);
-  paper.append(head, mk('hr', 'rule'), autoDir(mk('h2', 'title', t.title)), body);
-  if (t.from) paper.append(autoDir(mk('div', 'sender', 'from: ' + t.from)));
-  paper.append(barcodeEl);
+  paper.append(head, autoDir(mk('h2', 'title', t.title)));
+  if (t.lines.length) paper.append(body);
+  paper.append(mk('div', 'rule closing', PRINTER_RULE));
+  // Not on the real ticket, but the desk needs them: the id agents reply to, and who sent it.
+  paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? '  from: ' + t.from : ''))));
   paper.append(mk('div', 'thread'));
 
   const form = mk('form', 'composer');
@@ -595,7 +834,7 @@ function trayOrderWrong(el, id) {
 function sizeDesk() {
   let bottom = 0;
   for (const el of desk.querySelectorAll('.ticket')) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
-  desk.style.minHeight = bottom ? `max(${window.innerWidth <= 760 ? '60dvh' : '100dvh'}, ${bottom + 130}px)` : '';
+  desk.style.minHeight = bottom ? `max(${window.innerWidth <= 620 ? '60dvh' : '100dvh'}, ${bottom + 130}px)` : '';
 }
 function drawCounts() {
   const all = [...tickets.values()];
@@ -603,7 +842,9 @@ function drawCounts() {
   const inTrash = all.filter(t => t.state === 'trash').length;
   document.title = inTray ? `(${inTray}) Ticket Desk` : 'Ticket Desk';
   $('#tray-label').textContent = inTray ? `TRAY: ${inTray} TO REVIEW` : 'TRAY EMPTY';
-  $('#bin-label').textContent = inTrash ? `Trash (${inTrash})` : 'Trash';
+  const landed = Math.max(0, inTrash - flying); // a ball still in the air isn't in the bin yet
+  $('#bin-label').textContent = landed ? `Trash (${landed})` : 'Trash';
+  bin.classList.toggle('has-paper', landed > 0);
   $('#desk-empty').hidden = all.some(t => t.state === 'desk');
   $('#desk-empty').style.display = $('#desk-empty').hidden ? 'none' : '';
   sizeDesk();
@@ -639,12 +880,32 @@ function announce(old, t) {
 }
 const printing = new Set();
 let printLine = Promise.resolve();
+const printSeconds = t => Math.min(1.5, 1.0 + 0.06 * t.lines.length);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+let seenId = Number(store.get('td-seen')) || 0;
+const firstVisit = store.get('td-seen') === null;
+function markSeen(id) {
+  if (id > seenId) { seenId = id; store.set('td-seen', String(id)); }
+}
 function queuePrint(t) {
   printing.add(t.id);
   tickets.set(t.id, t);
+  markSeen(t.id);
   drawCounts();
-  printLine = printLine.then(() => printOne(t.id)).catch(() => {}).finally(() => {
+  // The sound goes straight to the audio clock; a held-back animation can't delay it.
+  if (t.state === 'tray') play('print', { seconds: printSeconds(t) });
+  printLine = printLine.then(() => printOne(t.id)).catch(error => {
+    // Whatever went wrong with the show, the ticket itself must appear.
+    console.error('Ticket Desk: print animation failed', error);
+    const el = els.get(t.id), feed = el && el.closest('.feed');
+    if (feed) feed.replaceWith(el);
+    const now = tickets.get(t.id);
+    if (now) place(now);
+  }).finally(() => {
     printing.delete(t.id);
+    led.classList.remove('printing');
+    const now = tickets.get(t.id);
+    if (now) { place(now); drawCounts(); }
   });
 }
 async function printOne(id) {
@@ -653,10 +914,9 @@ async function printOne(id) {
   if (t.state !== 'tray') { place(t); return; }
   const el = build(t);
   el.querySelector('.keep').hidden = false;
-  const seconds = Math.min(3.2, 1.0 + 0.17 * (t.lines.length + 2));
+  const seconds = printSeconds(t);
   if (calm || document.hidden) {
     tray.insertBefore(el, tray.firstChild);
-    play(fillPrint, seconds);
     return;
   }
   const feed = mk('div', 'feed');
@@ -669,11 +929,14 @@ async function printOne(id) {
   el.style.position = '';
   feed.style.height = '0px';
   led.classList.add('printing');
-  play(fillPrint, seconds);
+  // The paper stops as the motor does; the tear comes after.
   const anim = feed.animate([{ height: '0px' }, { height: height + 'px' }], {
-    duration: seconds * 1000, easing: `steps(${Math.max(8, Math.round(height / 4))})`,
+    duration: (seconds - TEAR_SECONDS - 0.02) * 1000, easing: `steps(${Math.max(8, Math.round(height / 4))})`, fill: 'forwards',
   });
-  await anim.finished.catch(() => {});
+  // With no frames being drawn an animation never finishes, so it gets a deadline.
+  await Promise.race([anim.finished.catch(() => {}), wait(seconds * 1000 + 300)]);
+  await wait((TEAR_SECONDS + 0.02) * 1000);
+  anim.cancel();
   led.classList.remove('printing');
   feed.replaceWith(el);
   const now = tickets.get(id);
@@ -683,7 +946,8 @@ async function printOne(id) {
 // ── Moves ────────────────────────────────────────────────────────────
 function freeSpot() {
   const n = desk.querySelectorAll('.ticket').length;
-  const across = Math.max(1, Math.floor((desk.clientWidth - 330) / 44));
+  const paperWidth = 640 * parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dot'));
+  const across = Math.max(1, Math.floor((desk.clientWidth - paperWidth) / 44));
   const col = n % Math.min(across, 8);
   return { x: 28 + col * 44, y: 76 + col * 30 + Math.floor(n / 8) * 26 };
 }
@@ -695,14 +959,17 @@ function move(t, change) {
 }
 function keepOnDesk(id) {
   const t = tickets.get(id);
+  play('land');
   move(t, { state: 'desk', ...freeSpot(), front: true });
   const el = els.get(id);
   if (el) el.querySelector('.actions button:not([hidden])').focus();
 }
-async function toTrash(id) {
+function toTrash(id) {
   const t = tickets.get(id);
   const el = els.get(id);
-  if (el) await crumple(el);
+  play('crumple');
+  // The animation runs on a copy, so the move is saved at once.
+  if (el && !calm) flyToBin(el);
   move(t, { state: 'trash' });
 }
 function restore(id) {
@@ -710,36 +977,131 @@ function restore(id) {
   if (t.x === null || t.y === null) move(t, { state: 'tray' });
   else move(t, { state: 'desk', front: true });
 }
-function crumple(el) {
-  play(fillCrumple, 0.55);
-  bin.classList.remove('gulp');
-  if (calm) return Promise.resolve();
-  const r = el.getBoundingClientRect(), b = bin.getBoundingClientRect();
-  if (el.parentElement !== dragLayer) {
-    dragLayer.append(el);
-    el.style.position = 'fixed';
-    el.style.left = r.left + 'px';
-    el.style.top = r.top + 'px';
-    el.style.margin = '0';
+const FOLD_MS = 540;
+const FOLDS = [
+  { at: 0.2, pull: 0.2, rx: 12, ry: 15, rz: 2, size: 0.97, shade: 0.5 },
+  { at: 0.46, pull: 0.5, rx: 26, ry: 30, rz: 8, size: 0.88, shade: 0.8 },
+  { at: 0.74, pull: 0.8, rx: 38, ry: 42, rz: 22, size: 0.74, shade: 0.92 },
+  { at: 1, pull: 1, rx: 46, ry: 50, rz: 45, size: 0.6, shade: 0.95 },
+];
+let flying = 0;
+function drawLid() {
+  bin.classList.toggle('open', flying > 0 || bin.classList.contains('hot'));
+}
+function setHot(hot) {
+  bin.classList.toggle('hot', hot);
+  binFront.classList.toggle('hot', hot);
+  drawLid();
+}
+function foldedWad(paper, tilt) {
+  // Cut a copy of the ticket into tiles, then fold them in towards the middle in
+  // steps. Tiles overlap more as they pull in, so no gap ever opens.
+  const r = paper.getBoundingClientRect(), w = paper.offsetWidth, h = paper.offsetHeight;
+  const wad = mk('div', 'crumple');
+  wad.inert = true;
+  Object.assign(wad.style, {
+    left: r.left + r.width / 2 - w / 2 + 'px', top: r.top + r.height / 2 - h / 2 + 'px', width: w + 'px', height: h + 'px',
+  });
+  const cols = 4, cellW = w / cols;
+  const rows = Math.max(4, Math.min(9, Math.round(h / cellW))), cellH = h / rows;
+  const spreadX = 16 / (w / 2), spreadY = 16 / (h / 2);
+  const easing = 'cubic-bezier(.55,.05,.25,1)';
+  const animations = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const tile = mk('div', 'crumple-tile');
+      const edge = 1.5, cx = (col + 0.5) * cellW, cy = (row + 0.5) * cellH;
+      tile.style.clipPath = `inset(${row * cellH - edge}px ${w - (col + 1) * cellW - edge}px ${h - (row + 1) * cellH - edge}px ${col * cellW - edge}px)`;
+      tile.style.transformOrigin = `${cx}px ${cy}px`;
+      tile.style.zIndex = Math.floor(Math.random() * 20);
+      const sheet = paper.cloneNode(true);
+      const shade = mk('div', 'crumple-shade');
+      const light = 'rgba(255,255,250,.4)', dark = 'rgba(54,40,20,.62)';
+      shade.style.background = `linear-gradient(${Math.floor(Math.random() * 360)}deg, ${dark}, ${light} 55%, ${dark})`;
+      sheet.append(shade);
+      tile.append(sheet);
+      wad.append(tile);
+      const rxSign = row % 2 ? 1 : -1, rySign = col % 2 ? 1 : -1, rzSign = Math.random() < 0.5 ? 1 : -1;
+      const dx = cx - w / 2, dy = cy - h / 2;
+      const keys = [{ offset: 0, easing, transform: 'translate(0px, 0px) rotateX(0deg) rotateY(0deg) rotate(0deg) scale(1)' }];
+      const shadeKeys = [{ offset: 0, easing, opacity: 0 }];
+      for (const f of FOLDS) {
+        const jitter = (1 - f.pull) * 8 + 2;
+        const x = dx * (spreadX - 1) * f.pull + (Math.random() - 0.5) * jitter;
+        const y = dy * (spreadY - 1) * f.pull + (Math.random() - 0.5) * jitter;
+        const vary = 0.7 + Math.random() * 0.45;
+        keys.push({
+          offset: f.at, easing,
+          transform: `translate(${x}px, ${y}px) rotateX(${rxSign * f.rx * vary}deg) rotateY(${rySign * f.ry * vary}deg) rotate(${rzSign * f.rz * vary}deg) scale(${f.size})`,
+        });
+        shadeKeys.push({ offset: f.at, easing, opacity: f.shade });
+      }
+      animations.push(tile.animate(keys, { duration: FOLD_MS, fill: 'both' }));
+      animations.push(shade.animate(shadeKeys, { duration: FOLD_MS, fill: 'both' }));
+    }
   }
-  el.classList.add('lifted');
-  const dx = b.left + b.width / 2 - (r.left + r.width / 2);
-  const dy = b.top + b.height / 2 - (r.top + r.height / 2);
-  const sheet = 'polygon(0% 0%, 25% 0%, 50% 0%, 75% 0%, 100% 0%, 100% 25%, 100% 50%, 100% 75%, 100% 100%, 75% 100%, 50% 100%, 25% 100%, 0% 100%, 0% 75%, 0% 50%, 0% 25%)';
-  const crushed = 'polygon(8% 14%, 31% 22%, 46% 4%, 70% 19%, 94% 8%, 81% 33%, 98% 52%, 76% 66%, 90% 92%, 62% 80%, 49% 97%, 30% 79%, 7% 90%, 21% 62%, 3% 47%, 19% 30%)';
-  const ball = 'polygon(30% 33%, 41% 30%, 50% 22%, 62% 30%, 75% 28%, 70% 42%, 80% 52%, 69% 62%, 74% 75%, 60% 70%, 50% 80%, 40% 71%, 26% 75%, 32% 60%, 22% 50%, 31% 41%)';
-  const anim = el.animate([
-    { transform: 'translate(0,0) rotate(0deg) scale(1)', clipPath: sheet },
-    { offset: .42, transform: 'translate(0,0) rotate(-12deg) scale(.62)', clipPath: crushed },
-    { offset: .62, transform: 'translate(0,0) rotate(20deg) scale(.42)', clipPath: ball },
-    { transform: `translate(${dx}px,${dy}px) rotate(420deg) scale(.26)`, clipPath: ball },
-  ], { duration: 560, easing: 'ease-in', fill: 'forwards' });
-  return anim.finished.catch(() => {}).then(() => {
-    bin.classList.add('gulp');
-    anim.cancel();
-    el.style.visibility = 'hidden';
-    el.classList.remove('lifted');
-    el.style.margin = '';
+  animations.push(wad.animate([
+    { opacity: 1, transform: `rotate(${tilt}deg)` },
+    { offset: 0.88, opacity: 1, transform: `rotate(${tilt - 10}deg)` },
+    { opacity: 0, transform: `rotate(${tilt - 12}deg)` },
+  ], { duration: FOLD_MS, fill: 'both' }));
+  dragLayer.append(wad);
+  return { wad, animations, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+}
+function flightKeys(x0, y0, x1, y1, apex) {
+  // A thrown ball: straight across, up and down under one gravity.
+  const up = y0 - apex, down = y1 - apex;
+  const peak = Math.sqrt(up) / (Math.sqrt(up) + Math.sqrt(down));
+  const spin = 520 + Math.random() * 300;
+  const keys = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    const y = t < peak ? apex + up * ((peak - t) / peak) ** 2 : apex + down * ((t - peak) / (1 - peak)) ** 2;
+    const size = 1 - 0.2 * smooth((t - 0.6) / 0.4);
+    keys.push({ offset: t, transform: `translate(${x0 + (x1 - x0) * t - 23}px, ${y - 23}px) rotate(${spin * t}deg) scale(${size})` });
+  }
+  return { keys, peak, up, down };
+}
+function flyToBin(el) {
+  const paper = el.querySelector('.paper');
+  const tilt = el.classList.contains('lifted') ? 1.5 : el.closest('#desk') ? parseFloat(getComputedStyle(el).getPropertyValue('--tilt')) || 0 : 0;
+  const { wad, animations, cx, cy } = foldedWad(paper, tilt);
+  flying++;
+  drawLid();
+
+  const art = bin.querySelector('svg').getBoundingClientRect();
+  const mouthX = art.left + art.width / 2, mouthY = art.top + art.height * 26 / 92;
+  const endY = mouthY + art.height * 0.42;
+  const highest = Math.min(cy, mouthY);
+  const distance = Math.hypot(mouthX - cx, mouthY - cy);
+  const apex = Math.max(Math.min(36, highest - 40), highest - Math.max(80, distance * 0.28));
+  const { keys, peak, down } = flightKeys(cx, cy, mouthX, endY, apex);
+  const flightMs = Math.min(740, Math.max(430, 360 + distance * 0.42));
+  const launch = FOLD_MS + 10; // the wad is gone and the ball has taken its place
+
+  const ball = $('#ball-tpl').content.firstElementChild.cloneNode(true);
+  Object.assign(ball.style, { left: '0px', top: '0px' });
+  dragLayer.append(ball);
+  const flight = ball.animate(keys, { delay: launch, duration: flightMs, easing: 'linear', fill: 'both' });
+  const appear = ball.firstElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { delay: FOLD_MS - 110, duration: 90, fill: 'both' });
+  // Once falling past the rim, the ball is behind the bin's front wall.
+  const rimAt = peak + (1 - peak) * Math.sqrt(Math.max(0, (mouthY - apex) / down));
+  const behind = binFront.animate([{ zIndex: 8600 }, { zIndex: 8600 }], {
+    delay: launch + flightMs * rimAt, duration: flightMs * (1 - rimAt) + 40,
+  });
+  const running = [...animations, flight, appear, behind];
+  return Promise.all(running.map(a => a.finished)).catch(() => {}).then(() => {
+    wad.remove();
+    ball.remove();
+    flying--;
+    drawLid();
+    for (const part of [bin, binFront]) {
+      part.classList.remove('gulp');
+      void part.offsetWidth;
+      part.classList.add('gulp');
+    }
+    play('drop');
+    drawCounts();
   });
 }
 
@@ -768,13 +1130,12 @@ function beginDrag(e, el) {
     ev.preventDefault();
     el.style.left = (ev.clientX - off.x) + 'px';
     el.style.top = (ev.clientY - off.y) + 'px';
-    bin.classList.toggle('hot', overBin(ev));
+    setHot(overBin(ev));
   };
   const finish = ev => {
     removeEventListener('pointermove', onMove);
     removeEventListener('pointerup', finish);
     removeEventListener('pointercancel', finish);
-    bin.classList.remove('hot');
     const t = tickets.get(id);
     if (!moved) {
       if (ev.type === 'pointerup') {
@@ -784,16 +1145,18 @@ function beginDrag(e, el) {
       return;
     }
     drag = null;
-    if (ev.type === 'pointercancel') { place(t); return; }
+    if (ev.type === 'pointercancel') { setHot(false); place(t); return; }
     const station = $('#station').getBoundingClientRect();
     const deskRect = desk.getBoundingClientRect();
     const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-    if (overBin(ev)) {
-      el.classList.remove('lifted');
+    const dropped = overBin(ev);
+    setHot(false);
+    if (dropped) {
       toTrash(id);
     } else if (inside(deskRect, ev.clientX, ev.clientY)) {
       const x = Math.round(ev.clientX - off.x - deskRect.left);
       const y = Math.round(ev.clientY - off.y - deskRect.top);
+      play('land');
       move(t, { state: 'desk', x: Math.max(0, x), y: Math.max(0, y), front: true });
     } else if (inside(station, ev.clientX, ev.clientY)) {
       move(t, { state: 'tray' });
@@ -844,32 +1207,68 @@ function forget(id) {
 bin.addEventListener('click', () => { drawTrash(); $('#trash-view').showModal(); });
 $('#trash-close').addEventListener('click', () => $('#trash-view').close());
 $('#trash-view').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$('#sound-view').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 // ── Live updates ─────────────────────────────────────────────────────
+const POLL_MS = 10000;
+const MAX_ANIMATED_CATCH_UP = 3;
+let refreshing = false, refreshAgain = false;
 async function refresh() {
-  let list;
-  try { list = await api('GET', '/api/tickets'); } catch { return; }
-  const seen = new Set(list.map(t => t.id));
-  for (const id of [...tickets.keys()]) if (!seen.has(id)) forget(id);
-  for (const t of list) {
-    if (hasLoaded && !tickets.has(t.id)) { announce(null, t); queuePrint(t); }
-    else apply(t);
+  // Compares the whole desk with what this page knows, so whatever a dead stream or
+  // a closed page missed is found here, whichever way it was missed.
+  if (refreshing) { refreshAgain = true; return; }
+  refreshing = true;
+  try {
+    const list = await api('GET', '/api/tickets');
+    const seen = new Set(list.map(t => t.id));
+    for (const id of [...tickets.keys()]) if (!seen.has(id)) forget(id);
+    const missed = list.filter(t => !tickets.has(t.id) && (hasLoaded || (!firstVisit && t.id > seenId && t.state === 'tray')));
+    const toPrint = new Set(missed.slice(-MAX_ANIMATED_CATCH_UP).map(t => t.id));
+    for (const t of list) {
+      const old = tickets.get(t.id);
+      if (toPrint.has(t.id)) { announce(null, t); queuePrint(t); }
+      else if (!old || JSON.stringify(old) !== JSON.stringify(t)) apply(t);
+      markSeen(t.id);
+    }
+    hasLoaded = true;
+    drawCounts();
+  } catch {
+    // The stream's own error handler shows the printer as offline.
+  } finally {
+    refreshing = false;
+    if (refreshAgain) { refreshAgain = false; refresh(); }
   }
-  hasLoaded = true;
-  drawCounts();
 }
-const events = new EventSource('/events');
-events.onopen = () => { led.classList.remove('offline'); led.title = 'Printer online'; refresh(); };
-events.onerror = () => { led.classList.add('offline'); led.title = 'Server not reachable, retrying'; };
-events.onmessage = e => {
-  const m = JSON.parse(e.data);
-  if (!hasLoaded) return; // refresh() is about to bring this.
-  if (m.type === 'delete') { forget(m.id); return; }
-  const old = tickets.get(m.ticket.id);
-  if (m.type === 'new' && !old) { announce(null, m.ticket); queuePrint(m.ticket); return; }
-  if (old) announce(old, m.ticket);
-  apply(m.ticket);
-};
+let stream = null, reconnect = null;
+function connect() {
+  clearTimeout(reconnect);
+  if (stream) stream.close();
+  stream = new EventSource('/events');
+  stream.onopen = () => { led.classList.remove('offline'); led.title = 'Printer online'; refresh(); };
+  stream.onerror = () => {
+    led.classList.add('offline');
+    led.title = 'Server not reachable, retrying';
+    // The browser retries by itself unless it has given up (CLOSED).
+    if (stream.readyState === EventSource.CLOSED) reconnect = setTimeout(connect, 2000);
+  };
+  stream.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (!hasLoaded) return; // refresh() is about to bring this.
+    if (m.type === 'delete') { forget(m.id); return; }
+    const old = tickets.get(m.ticket.id);
+    if (m.type === 'new' && !old) { announce(null, m.ticket); queuePrint(m.ticket); return; }
+    if (old) announce(old, m.ticket);
+    apply(m.ticket);
+  };
+}
+connect();
+setInterval(() => {
+  if (stream.readyState === EventSource.CLOSED) connect();
+  refresh();
+}, POLL_MS);
+addEventListener('focus', refresh);
+addEventListener('online', refresh);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 addEventListener('resize', () => {
   for (const t of tickets.values()) if (t.state === 'desk') place(t);
   sizeDesk();

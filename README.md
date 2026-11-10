@@ -29,4 +29,6 @@ By hand: `python3 server.py`. `TICKET_DESK_PORT` and `TICKET_DESK_DATA` change t
 
 ## On the page
 
+Tickets copy the real 80 mm printer's layout (`~/.claude/claude-print.py`) at 1 printer dot = 0.625 CSS px. "Hear the sounds" plays each sound; the levels and pitches to tune are the constants above the sound functions in `index.html`. The server reads `index.html` once at startup, so restart the service to publish a change to the page.
+
 Drag a ticket anywhere on the desk, or into the bin. Click a ticket to bring it to the front and comment (Ctrl+Enter sends). Every action also has a button. On a phone, drag by the ticket's header. Click the bin to restore tickets or delete them for good.
