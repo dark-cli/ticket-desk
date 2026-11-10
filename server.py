@@ -9,6 +9,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+import jwt
 from aiohttp import WSMsgType, web
 
 ROOT = Path(__file__).resolve().parent
@@ -225,12 +226,88 @@ hub = None
 page = b""  # read once at startup: a page being edited on disk never reaches an open browser
 
 
+LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+LOOPBACK = {"127.0.0.1", "::1"}
+# Cloudflare adds these to everything it forwards; a request with any of them came through the tunnel.
+TUNNEL_HEADERS = ("Cf-Access-Jwt-Assertion", "Cf-Ray", "Cf-Connecting-Ip")
+ACCESS_FILE = DATA / "access.json"
+DEFAULT_HOSTNAME = "desk.kaleem.dev"
+
+
+class Access:
+    """Cloudflare Access settings, from data/access.json (git-ignored), reread when the file changes.
+
+    {"team": "...", "aud": "...", "emails": ["..."], "hostname": "desk.kaleem.dev"}
+    team: the Zero Trust team name (https://<team>.cloudflareaccess.com).
+    aud: the Access application's Audience (AUD) tag.
+    emails: who may sign in. hostname: the public name the tunnel serves.
+    certs_url: optional, only for tests; defaults to the team's certs.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.stamp = None
+        self.settings = None
+        self.keys = None
+
+    def load(self):
+        try:
+            stamp = self.path.stat().st_mtime_ns
+        except FileNotFoundError:
+            self.stamp, self.settings, self.keys = None, None, None
+            return None
+        if stamp != self.stamp:
+            self.stamp = stamp
+            self.settings, self.keys = None, None
+            try:
+                raw = json.loads(self.path.read_text())
+                team, aud, emails = raw.get("team"), raw.get("aud"), raw.get("emails")
+                if isinstance(team, str) and team.strip() and isinstance(aud, str) and aud.strip() \
+                        and isinstance(emails, list) and emails and all(isinstance(e, str) and "@" in e for e in emails):
+                    team = team.strip()
+                    self.settings = {
+                        "team": team, "aud": aud.strip(), "emails": {e.strip().lower() for e in emails},
+                        "hostname": str(raw.get("hostname") or DEFAULT_HOSTNAME).strip().lower(),
+                        "issuer": f"https://{team}.cloudflareaccess.com",
+                        "certs": raw.get("certs_url") or f"https://{team}.cloudflareaccess.com/cdn-cgi/access/certs",
+                    }
+                    # Cached signing keys; an unknown key id makes it fetch the certs again, at most
+                    # every 30 s (the library's cooldown), so forged key ids can't flood Cloudflare.
+                    self.keys = jwt.PyJWKClient(self.settings["certs"], cache_jwk_set=True, lifespan=3600, timeout=10)
+                else:
+                    log.warning("access.json is incomplete: tunnel requests stay refused")
+            except (ValueError, OSError) as e:
+                log.warning("access.json can't be read (%s): tunnel requests stay refused", type(e).__name__)
+        return self.settings
+
+    def check(self, token):
+        """Returns the signed-in email, or raises with the reason. Runs in a thread: it may fetch certs."""
+        settings = self.settings
+        signing = self.keys.get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token, signing.key, algorithms=["RS256"], audience=settings["aud"], issuer=settings["issuer"],
+            options={"require": ["exp", "aud", "iss"]},
+        )
+        email = claims.get("email")
+        if not isinstance(email, str) or email.strip().lower() not in settings["emails"]:
+            raise PermissionError("email not allowed")
+        return email
+
+
+access = Access(ACCESS_FILE)
+
+
+def public_hostname():
+    settings = access.load()
+    return settings["hostname"] if settings else DEFAULT_HOSTNAME
+
+
 def allowed_hosts():
-    return {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+    return LOCAL_HOSTS | {public_hostname()}
 
 
 def allowed_origins():
-    return {"http://" + host for host in allowed_hosts()}
+    return {"http://" + host for host in LOCAL_HOSTS} | {"https://" + public_hostname()}
 
 
 def json_response(payload, status=200):
@@ -242,8 +319,39 @@ def json_response(payload, status=200):
 # 127.0.0.1 alone doesn't stop a web page in the owner's browser from
 # calling us, and comment text is read by agents as the owner's words.
 
+def through_tunnel(request):
+    return request.host not in LOCAL_HOSTS or any(name in request.headers for name in TUNNEL_HEADERS)
+
+
+async def authorised(request):
+    """The one login check. Every request passes here first: the page, the API, the socket, the CLI.
+    From this PC (loopback, a local Host, no Cloudflare headers) nothing more is asked.
+    Through the tunnel, a valid Cloudflare Access token for an allowed email is required."""
+    if request.remote not in LOOPBACK:
+        return False, "not from this machine"
+    if not through_tunnel(request):
+        return True, None
+    settings = access.load()
+    if not settings:
+        return False, "remote access is not configured"
+    if request.host != settings["hostname"] and request.host not in LOCAL_HOSTS:
+        return False, "unknown host"
+    token = request.headers.get("Cf-Access-Jwt-Assertion") or request.cookies.get("CF_Authorization")
+    if not token:
+        return False, "no Access token"
+    try:
+        await asyncio.to_thread(access.check, token)
+    except (jwt.PyJWTError, PermissionError) as e:
+        return False, type(e).__name__
+    return True, None
+
+
 @web.middleware
 async def guard(request, handler):
+    allowed, why = await authorised(request)
+    if not allowed:
+        log.warning("refused %s %s through the tunnel: %s", request.method, request.path, why)
+        return json_response({"error": "not signed in"}, 403)
     if request.host not in allowed_hosts():
         return json_response({"error": "wrong host"}, 403)
     origin = request.headers.get("Origin")

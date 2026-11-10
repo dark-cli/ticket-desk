@@ -2,168 +2,123 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
 <title>Ticket Desk</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fbf8ef' d='M3 0h10v14l-1.7 2-1.6-2-1.7 2-1.6-2-1.7 2L3 14z'/%3E%3Cpath stroke='%23222' d='M5 4h6M5 7h6M5 10h4'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 96'%3E%3Cpath d='M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z' fill='%23d97757'/%3E%3C/svg%3E">
 <style>
 :root {
-  --paper: #fbf8ef;
-  --ink: #1d1c19;
-  --faded: #6a665c;
-  --red: #c02318;
-  --chip: #2a2520;
-  --chip-text: #f6efe2;
-  --focus: #ffc93c;
+  --bg: #efefec; --panel: #e5e5e1; --raised: #fafaf8; --text: #1d1d1b; --muted: #6b6b66; --line: rgba(0,0,0,.12);
+  --accent: #1f6feb; --on-accent: #fff; --danger: #b42318; --live: #1a7f37; --hint: #f5b301;
+  --paper: #fdfcf8; --ink: #1d1c19; --faded: #6a665c;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", Menlo, Consolas, monospace;
-  /* One printer dot on screen. 80 mm paper is 640 dots across; the print area is 576.
-     .625 and .5 keep the logo's 8 x 16-dot cells on whole pixels. */
+  /* One printer dot. 80 mm paper is 640 dots; .625 and .5 keep the logo's cells on whole pixels. */
   --dot: .625px;
   --ticket-width: calc(640 * var(--dot));
-  --station: calc(var(--ticket-width) + 40px);
+  --tray: calc(var(--ticket-width) + 48px);
+  --bar: 52px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #18191b; --panel: #232427; --raised: #2a2b2f; --text: #e8e8e5; --muted: #9b9b96; --line: rgba(255,255,255,.12);
+    --accent: #6ea8fe; --on-accent: #0b1a33; --danger: #ff7b6e; --live: #3fb950;
+  }
 }
 @media (max-width: 1000px) { :root { --dot: .5px; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body {
-  font-family: var(--mono);
-  color: var(--chip-text);
-  background-color: #59442f;
-  background-image:
-    repeating-linear-gradient(91deg, rgba(0,0,0,.07) 0 2px, transparent 2px 9px, rgba(255,255,255,.025) 9px 10px, transparent 10px 23px),
-    repeating-linear-gradient(89.4deg, rgba(0,0,0,.05) 0 1px, transparent 1px 41px);
-  min-height: 100dvh;
-}
-button, textarea { font: inherit; }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui); min-height: 100dvh; }
+button, textarea { font: inherit; color: inherit; }
 button {
-  background: var(--chip);
-  color: var(--chip-text);
-  border: 1px solid rgba(255,255,255,.22);
-  border-radius: 3px;
-  padding: 6px 10px;
-  font-size: 12px;
-  line-height: 1.2;
-  min-height: 32px;
-  cursor: pointer;
+  font-size: 13px; background: transparent; border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 11px; min-height: 32px; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
-button:hover { background: #3c352d; }
-button:disabled { opacity: .55; cursor: default; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:hover { background: var(--panel); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+button.danger { color: var(--danger); }
+button.attention { background: var(--hint); color: #241a00; border-color: transparent; font-weight: 600; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-#app { display: grid; grid-template-columns: var(--station) minmax(0, 1fr); min-height: 100dvh; }
-
-/* Printer and tray */
-#station {
-  position: sticky; top: 0; height: 100dvh;
-  display: flex; flex-direction: column;
-  background: rgba(20,15,10,.42);
-  box-shadow: inset -1px 0 0 rgba(255,255,255,.07), 4px 0 18px rgba(0,0,0,.25);
+/* Bar */
+.bar {
+  position: sticky; top: 0; z-index: 50; height: var(--bar);
+  display: flex; align-items: center; gap: 8px; padding: 0 14px;
+  background: var(--bg); border-bottom: 1px solid var(--line);
 }
-#printer {
-  position: relative; z-index: 5; flex: none;
-  margin: 12px 14px 0 0; padding: 12px 16px 20px;
-  background: linear-gradient(#4b4b48, #2c2c2a);
-  border-radius: 0 10px 4px 0;
-  box-shadow: 0 6px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18);
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: 12px; letter-spacing: .22em; color: #d9d6cc;
-}
-.link { display: flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: .14em; }
-#led { width: 9px; height: 9px; border-radius: 50%; background: #2f8f46; box-shadow: 0 0 6px #2f8f46; }
-#led.offline { background: var(--red); box-shadow: 0 0 6px var(--red); }
-#led.printing { background: var(--focus); box-shadow: 0 0 8px var(--focus); animation: blink .18s steps(2) infinite; }
-@keyframes blink { 50% { opacity: .35; } }
-#printer .slot {
-  position: absolute; inset-inline: 8px; bottom: 7px; height: 5px;
-  border-radius: 3px; background: #0a0a0a;
-  box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255,255,255,.14);
-}
-#tray {
-  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 0 14px 90px 0;
-  display: flex; flex-direction: column; align-items: center; gap: 16px;
-}
-.tray-label { flex: none; margin: 0; padding: 6px 14px 8px 0; text-align: center; font-size: 11px; letter-spacing: .14em; color: #bfb29c; position: relative; z-index: 4; }
-
-/* Desk */
-#desk { position: relative; isolation: isolate; min-height: 100dvh; overflow: hidden; }
-#desk-empty {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  padding: 24px; text-align: center; font-size: 13px; color: rgba(255,255,255,.42); pointer-events: none;
-}
-#controls {
-  position: fixed; z-index: 9000; inset-block-start: 12px; inset-inline-end: 14px;
-  max-width: calc(100vw - var(--station) - 28px);
-  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end;
-}
-#controls button.attention { background: var(--focus); color: #241a00; border-color: var(--focus); font-weight: 700; }
+.brand { font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.link { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); letter-spacing: .06em; white-space: nowrap; }
+#dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+#dot.live { background: var(--live); }
+#dot.offline { background: var(--danger); }
+.spacer { flex: 1; }
+#tabs { display: none; }
 #welcome {
-  position: fixed; z-index: 9500; inset-block-start: 64px; inset-inline-start: calc(var(--station) + (100vw - var(--station)) / 2);
-  transform: translateX(-50%);
-  width: min(420px, calc(100vw - 32px));
-  background: var(--paper); color: var(--ink);
-  padding: 18px 20px; border-radius: 4px; box-shadow: 0 14px 40px rgba(0,0,0,.5);
-  font-size: 13px; line-height: 1.5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px;
+  background: var(--raised); border-bottom: 1px solid var(--line); font-size: 13px;
 }
-#welcome h1 { margin: 0 0 6px; font-size: 16px; }
-#welcome p { margin: 0 0 12px; }
-#welcome button { background: var(--ink); font-size: 14px; padding: 10px 14px; font-weight: 700; }
-#welcome[hidden] { display: none; }
-#sound-hint { flex: none; align-self: center; margin: 0 14px 8px 0; background: var(--focus); color: #241a00; border-color: var(--focus); font-weight: 700; }
-#sound-hint[hidden] { display: none; }
+#welcome span { flex: 1 1 220px; }
 
-/* Trash bin */
-.bin-part {
-  position: fixed; z-index: 8000; inset-block-end: 12px; inset-inline-end: 18px;
-  width: 96px; height: 124px; padding: 0; margin: 0;
-  background: none; border: 0; border-radius: 8px;
-  transform-origin: 50% 88%; transition: transform .14s;
+/* Desktop: tray column and desk board */
+#main { display: grid; grid-template-columns: var(--tray) minmax(0, 1fr); height: calc(100dvh - var(--bar)); }
+#tray-col { overflow-y: auto; border-inline-end: 1px solid var(--line); }
+.col-label { margin: 0; padding: 12px 16px 0; font-size: 12px; color: var(--muted); }
+#tray { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 12px 0 80px; }
+.empty { color: var(--muted); font-size: 13px; text-align: center; padding: 28px 16px; margin: 0; }
+#desk {
+  position: relative; overflow: hidden; touch-action: none; cursor: grab;
+  background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px);
+  background-size: 24px 24px;
 }
-#bin:hover { background: none; }
-.bin-part svg { position: absolute; top: 12px; inset-inline-start: 8px; width: 80px; height: 92px; overflow: visible; transition: filter .14s; }
-#bin-front { z-index: 8001; pointer-events: none; }
-#bin-label {
-  position: absolute; bottom: 0; inset-inline: 0; margin-inline: auto; width: fit-content;
-  padding: 2px 7px; border-radius: 3px; background: rgba(20,15,10,.72); font-size: 11px;
+#desk.panning { cursor: grabbing; }
+#plane { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#plane .ticket { position: absolute; }
+#desk-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; pointer-events: none; }
+#zoom {
+  position: absolute; inset-block-end: 14px; inset-inline-start: 14px; z-index: 20;
+  display: flex; gap: 4px; align-items: center; padding: 4px; border-radius: 10px;
+  background: var(--raised); border: 1px solid var(--line);
 }
-.bin-part.hot { transform: scale(1.1); z-index: 8700; } /* above the ticket being dragged, or it hides the bin */
-.bin-part.hot svg { filter: drop-shadow(0 0 8px var(--focus)); }
-#lid { transform-box: view-box; transform-origin: 71px 24px; transition: transform .24s cubic-bezier(.34, 1.56, .64, 1); }
-#bin.open #lid { transform: rotate(46deg); }
-#bin-paper { opacity: 0; }
-#bin.has-paper #bin-paper { opacity: 1; }
-.bin-part.gulp { animation: gulp .44s ease-out; }
-@keyframes gulp {
-  25% { transform: scale(1.09, .9) rotate(-2deg); }
-  55% { transform: scale(.96, 1.06) rotate(1.5deg); }
-  80% { transform: scale(1.02, .98); }
+#zoom button { min-width: 32px; border-color: transparent; }
+#zoom-level { min-width: 52px; font-variant-numeric: tabular-nums; }
+#bin {
+  position: fixed; z-index: 40; inset-block-end: 14px; inset-inline-end: 14px;
+  display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 12px;
+  background: var(--raised); transition: transform .12s, background .12s;
 }
+#bin svg { width: 18px; height: 18px; }
+#bin.hot { transform: scale(1.12); background: var(--danger); color: #fff; }
+#bin.gulp { animation: gulp .22s ease-out; }
+@keyframes gulp { 50% { transform: scale(1.12); } }
 
-/* Crumpling: tiles of the ticket's own paper, folding into a wad */
-#drag-layer > .crumple, #drag-layer > .ball { position: fixed; pointer-events: none; }
-.crumple { perspective: 620px; }
-.crumple-tile { position: absolute; inset: 0; }
-.crumple-tile .paper { position: absolute; inset: 0; margin: 0; color: var(--ink); }
-.crumple-shade { position: absolute; inset: 0; opacity: 0; }
-.ball { width: 46px; height: 46px; }
-.ball svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 4px 3px rgba(0,0,0,.38)); }
-
-/* Tickets */
-.ticket {
-  width: var(--ticket-width); flex: none;
-  filter: drop-shadow(0 3px 5px rgba(0,0,0,.42));
-  color: var(--ink); cursor: grab; touch-action: auto;
-  user-select: none; -webkit-user-select: none;
+/* Trash panel: a drawer on desktop, a tab on a phone */
+#trash-panel {
+  position: fixed; z-index: 45; inset-block: var(--bar) 0; inset-inline-end: 0; width: min(420px, 100vw);
+  background: var(--raised); border-inline-start: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.12);
+  display: none; flex-direction: column;
 }
-#desk .ticket { position: absolute; transform: rotate(var(--tilt, 0deg)); }
-.ticket.lifted { position: fixed; z-index: 1; cursor: grabbing; transform: rotate(1.5deg) scale(1.03); filter: drop-shadow(0 12px 16px rgba(0,0,0,.5)); }
-.ticket.flash .paper { animation: flash 1.2s ease-out; }
-@keyframes flash { 0%, 40% { background-color: #ffe9a3; } }
+#trash-panel.open { display: flex; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.panel-head h2 { margin: 0; font-size: 14px; }
+#trash-list { list-style: none; margin: 0; padding: 0 14px 20px; overflow-y: auto; }
+#trash-list li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.row-title { font-weight: 600; overflow-wrap: anywhere; }
+.row-meta { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+.row-actions { display: flex; gap: 8px; }
+
+/* Tickets: the real 80 mm printer's layout */
+.ticket { width: var(--ticket-width); flex: none; color: var(--ink); user-select: none; -webkit-user-select: none; }
+#plane .ticket, #tray .ticket { cursor: grab; }
+.ticket.lifted { position: fixed; z-index: 1; cursor: grabbing; }
+.ticket.lifted .paper { box-shadow: 0 14px 30px rgba(0,0,0,.25); }
 .paper {
-  background: var(--paper);
-  /* The printer's own measures: font A is 12 x 24 dots on a 34-dot line. */
-  --line: calc(34 * var(--dot));
-  padding: calc(44 * var(--dot)) calc(32 * var(--dot)) calc(3 * var(--line));
-  font-size: calc(20 * var(--dot)); line-height: var(--line);
+  --line-h: calc(34 * var(--dot));
+  position: relative; background: var(--paper);
+  padding: calc(44 * var(--dot)) calc(32 * var(--dot)) calc(3 * var(--line-h));
+  font: calc(20 * var(--dot))/var(--line-h) var(--mono);
+  filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.22));
   --saw: 12px;
   -webkit-mask:
     conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--saw) 51% repeat-x,
@@ -172,215 +127,169 @@ button:disabled { opacity: .55; cursor: default; }
     conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--saw) 51% repeat-x,
     conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--saw) 51% repeat-x;
 }
+.ticket { filter: drop-shadow(0 2px 6px rgba(0,0,0,.12)); }
 .head { text-align: center; touch-action: none; }
 .logo { display: block; width: calc(144 * var(--dot)); height: calc(96 * var(--dot)); margin-inline: auto; fill: var(--ink); shape-rendering: crispEdges; }
-#desk .logo { shape-rendering: geometricPrecision; } /* tilted paper: straight edges beat stair-steps */
-.printed-name { margin-top: var(--line); font-size: calc(40 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
+.printed-name { margin-top: var(--line-h); font-size: calc(40 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
 .stamp, .rule { text-align: center; white-space: pre; overflow: hidden; }
 .mark { height: calc(56 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
 .mark span { display: inline-block; transform: scaleY(2); }
 .title, .body { max-width: 42ch; }
-.title { font-size: inherit; line-height: inherit; font-weight: 800; margin: var(--line) 0 0; overflow-wrap: anywhere; }
-.body { margin-top: var(--line); }
-.line { margin: 0; min-height: var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
-.closing { margin-top: var(--line); }
-.sender { margin-top: var(--line); font-size: 10px; line-height: 1.4; color: var(--faded); text-align: center; overflow-wrap: anywhere; }
+.title { font: inherit; font-weight: 800; margin: var(--line-h) 0 0; overflow-wrap: anywhere; }
+.body { margin-top: var(--line-h); }
+.line { margin: 0; min-height: var(--line-h); overflow-wrap: anywhere; white-space: pre-wrap; }
+.closing { margin-top: var(--line-h); }
+.sender { margin-top: var(--line-h); font-size: 10px; line-height: 1.4; color: var(--faded); text-align: center; overflow-wrap: anywhere; }
 .ticket.open .body, .ticket.open .thread { user-select: text; -webkit-user-select: text; cursor: text; }
-
 .thread:empty { display: none; }
-.thread { margin-top: var(--line); padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; line-height: 1.4; }
+.thread { margin-top: var(--line-h); padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; line-height: 1.4; }
 .note-meta { font-size: 10px; letter-spacing: .05em; color: var(--faded); font-weight: 700; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.agent { padding-inline-start: 9px; border-inline-start: 3px solid var(--ink); }
-
 .composer { margin-top: 12px; display: grid; gap: 6px; }
-.composer[hidden] { display: none; }
-.composer textarea {
-  width: 100%; min-height: 62px; resize: vertical; padding: 6px;
-  background: #fff; color: var(--ink);
-  border: 1px solid var(--ink); border-radius: 0; font-size: 13px;
+.composer textarea, #sheet-form textarea {
+  width: 100%; min-height: 64px; resize: vertical; padding: 8px; border-radius: 6px;
+  background: #fff; color: var(--ink); border: 1px solid #b9b6ad; font: 13px/1.4 var(--ui);
   user-select: text; -webkit-user-select: text;
 }
-.composer button { justify-self: end; background: var(--ink); }
+.composer button { justify-self: end; background: var(--ink); color: var(--paper); border: 0; }
+.actions { display: flex; gap: 6px; justify-content: center; padding-top: 8px; opacity: 0; transition: opacity .12s; }
+.actions button { background: var(--raised); color: var(--text); font-size: 12px; min-height: 30px; padding: 4px 10px; }
+#tray .actions, .ticket:hover .actions, .ticket:focus-within .actions { opacity: 1; }
+.ticket.flash .paper { animation: flash 1s ease-out; }
+@keyframes flash { 0%, 30% { background-color: #fff1b8; } }
+#drag-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+#drag-layer > .ticket { pointer-events: auto; }
+#drag-layer > .ghost { position: fixed; pointer-events: none; transform-origin: 0 0; }
 
-.actions { display: flex; gap: 5px; justify-content: center; padding-top: 7px; filter: none; }
-.actions button { background: rgba(32,27,22,.94); padding: 5px 8px; font-size: 11px; }
-.actions button:hover { background: #4b4238; }
-.feed { width: var(--ticket-width); flex: none; position: relative; overflow: hidden; }
-.feed .ticket { position: absolute; inset-inline-start: 0; bottom: 0; }
-.feed .actions { display: none; }
-
-#drag-layer { position: fixed; inset: 0; z-index: 8500; pointer-events: none; }
-#drag-layer > * { pointer-events: auto; }
-
-/* Trash view */
+/* Windows */
 dialog {
-  width: min(520px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 48px));
-  padding: 0; border: 0; border-radius: 4px; background: var(--paper); color: var(--ink);
-  box-shadow: 0 18px 60px rgba(0,0,0,.6);
+  padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text);
+  width: min(440px, calc(100vw - 32px)); box-shadow: 0 20px 50px rgba(0,0,0,.25);
 }
-dialog::backdrop { background: rgba(10,7,4,.55); }
-.dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 2px solid var(--ink); position: sticky; top: 0; background: var(--paper); }
-.dlg-head h2 { margin: 0; font-size: 15px; letter-spacing: .1em; }
-#sound-list { display: grid; gap: 10px; padding: 16px; font-size: 12px; }
-#sound-list p { margin: 0; color: var(--faded); }
-#sound-list div { display: flex; flex-wrap: wrap; gap: 6px; }
-#trash-list { list-style: none; margin: 0; padding: 0 16px 12px; }
-#trash-list li { padding: 11px 0; border-bottom: 1px dashed #8a857a; }
-#trash-list .row-title { font-weight: 800; overflow-wrap: anywhere; }
-#trash-list .row-meta { font-size: 11px; color: var(--faded); margin: 2px 0 8px; }
-#trash-list .row-actions { display: flex; gap: 6px; }
-#trash-empty { padding: 26px 16px; margin: 0; text-align: center; color: var(--faded); font-size: 13px; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+.settings-body { display: grid; gap: 14px; padding: 14px; font-size: 13px; }
+.settings-body p { margin: 0; color: var(--muted); }
+.settings-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #toast {
-  position: fixed; z-index: 9800; inset-block-end: 20px; inset-inline-start: 50%; transform: translateX(-50%);
-  background: #111; color: #fff; padding: 9px 14px; border-radius: 3px; font-size: 12px; max-width: calc(100vw - 32px);
+  position: fixed; z-index: 90; inset-block-end: 18px; inset-inline-start: 50%; transform: translateX(-50%);
+  background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-size: 13px; max-width: calc(100vw - 32px);
 }
 #toast:empty { display: none; }
 
-@media (max-width: 620px) {
-  #app { display: block; }
-  #station { position: static; height: auto; box-shadow: none; }
-  #printer { margin: 108px 14px 0 0; }
-  #tray { overflow: visible; padding-bottom: 12px; }
-  #tray:has(.ticket), #tray:has(.feed) { padding-bottom: 20px; }
-  #desk { min-height: 60dvh; border-top: 1px solid rgba(255,255,255,.1); padding-bottom: 120px; }
-  #controls { inset-inline: 10px; justify-content: flex-start; max-width: none; }
-  #welcome { inset-inline-start: 50%; top: 120px; }
-  button { min-height: 38px; }
-  .bin-part { width: 76px; height: 98px; }
-  .bin-part svg { top: 8px; inset-inline-start: 8px; width: 60px; height: 69px; }
-  .actions button { padding: 6px 7px; }
-  .ticket { cursor: default; }
+/* Phone: tabs, a list, no dragging, actions at the bottom of an open ticket */
+#sheet {
+  width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0;
+  background: var(--bg);
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+#sheet[open] { display: flex; flex-direction: column; }
+.sheet-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#sheet-body { flex: 1; overflow-y: auto; display: flex; justify-content: center; padding: 16px 0 24px; }
+#sheet-form { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--raised); }
+#sheet-form textarea { min-height: 76px; font-size: 16px; } /* 16px: no page zoom when it takes focus */
+.sheet-bar {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--raised);
 }
+.sheet-bar button, #sheet-form button { min-height: 52px; font-size: 16px; border-radius: 12px; }
+
+@media (max-width: 700px) {
+  .bar { gap: 6px; padding: 0 10px; }
+  .link span:last-child { display: none; }
+  #tabs { display: flex; gap: 4px; }
+  #tabs button { border-color: transparent; padding: 6px 8px; }
+  #tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); font-weight: 600; }
+  #settings-btn span, .brand { display: none; }
+  #main { display: block; height: auto; }
+  #tray-col { border: 0; overflow: visible; }
+  .col-label { display: none; }
+  #desk { overflow: visible; touch-action: auto; cursor: default; background: none; }
+  #plane { position: static; transform: none !important; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 12px 0 80px; }
+  #plane .ticket { position: static !important; }
+  #desk-empty { position: static; padding: 28px 16px; }
+  #zoom, #bin, .actions { display: none !important; }
+  .ticket, #plane .ticket, #tray .ticket { cursor: pointer; }
+  #trash-panel { position: static; display: none; width: auto; box-shadow: none; border: 0; background: none; }
+  #trash-panel .panel-head { display: none; }
+  #trash-list .row-actions button { min-height: 44px; flex: 1; font-size: 15px; }
+  body[data-tab="tray"] #desk, body[data-tab="tray"] #trash-panel,
+  body[data-tab="desk"] #tray-col, body[data-tab="desk"] #trash-panel,
+  body[data-tab="trash"] #tray-col, body[data-tab="trash"] #desk { display: none; }
+  body[data-tab="trash"] #trash-panel { display: flex; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body>
-<div id="app">
-  <aside id="station">
-    <div id="printer">
-      <span>TICKET&nbsp;DESK</span>
-      <span class="link" role="status" aria-live="polite"><span id="conn">CONNECTING</span><span id="led" class="offline" title="Connecting to the desk"></span></span>
-      <div class="slot"></div>
-    </div>
-    <p class="tray-label" id="tray-label">TRAY EMPTY</p>
-    <button id="sound-hint" type="button" hidden>Click to enable sound</button>
-    <section id="tray" aria-labelledby="tray-label"></section>
-  </aside>
-  <main id="desk" aria-label="Your desk">
-    <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
-  </main>
-</div>
-
-<div id="controls">
+<body data-tab="tray">
+<header class="bar">
+  <span class="brand">Ticket Desk</span>
+  <span class="link" role="status" aria-live="polite"><span id="dot" title="Connecting"></span><span id="conn">CONNECTING</span></span>
+  <nav id="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-tray" data-tab="tray" aria-selected="true">Tray</button>
+    <button type="button" role="tab" id="tab-desk" data-tab="desk" aria-selected="false">Desk</button>
+    <button type="button" role="tab" id="tab-trash" data-tab="trash" aria-selected="false">Trash</button>
+  </nav>
+  <span class="spacer"></span>
+  <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"></button>
-  <button id="preview-btn" type="button">Hear the sounds</button>
-  <button id="notify-btn" type="button"></button>
-</div>
-
-<section id="welcome" hidden aria-label="Switch on the printer">
-  <h1>Switch on the printer</h1>
-  <p>Browsers need one click before a page may make sound or show notifications.</p>
-  <button id="welcome-btn" type="button">Switch on sound and notifications</button>
+  <button id="settings-btn" type="button" aria-label="Settings">⚙<span> Settings</span></button>
+</header>
+<section id="welcome" hidden aria-label="Sound and notifications">
+  <span>Browsers need one click before a page can play sounds or show notifications.</span>
+  <button id="welcome-btn" type="button" class="primary">Allow sound and notifications</button>
+  <button id="welcome-later" type="button">Not now</button>
 </section>
 
-<button id="bin" class="bin-part" type="button" aria-label="Open the trash">
-  <svg viewBox="0 0 80 92" aria-hidden="true">
-    <defs>
-      <linearGradient id="bin-metal" x1="0" x2="1">
-        <stop offset="0" stop-color="#27322d"/><stop offset=".3" stop-color="#62756b"/>
-        <stop offset=".62" stop-color="#37463f"/><stop offset="1" stop-color="#1b2320"/>
-      </linearGradient>
-      <linearGradient id="bin-lid-metal" x1="0" x2="1">
-        <stop offset="0" stop-color="#36443d"/><stop offset=".32" stop-color="#7d9085"/>
-        <stop offset=".7" stop-color="#45564d"/><stop offset="1" stop-color="#27322d"/>
-      </linearGradient>
-      <linearGradient id="bin-steel" x1="0" x2="1">
-        <stop offset="0" stop-color="#7a857d"/><stop offset=".34" stop-color="#ecefe6"/><stop offset="1" stop-color="#69736c"/>
-      </linearGradient>
-      <radialGradient id="bin-shadow">
-        <stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
-      </radialGradient>
-      <clipPath id="bin-mouth"><ellipse cx="40" cy="26" rx="30" ry="7.5"/></clipPath>
-    </defs>
-    <ellipse cx="40" cy="86" rx="35" ry="7" fill="url(#bin-shadow)"/>
-    <ellipse cx="40" cy="26" rx="30" ry="7.5" fill="#0b0e0c"/>
-    <g id="bin-paper" clip-path="url(#bin-mouth)">
-      <path d="M20 34l5-10 9-3 7 6 1 8z" fill="#e9e3d3"/><path d="M25 24l9-3-3 8z" fill="#fbf8ef"/>
-      <path d="M40 35l5-11 10-1 6 7-2 7z" fill="#d6cfbd"/><path d="M45 24l10-1-4 8z" fill="#f3eee1"/>
-    </g>
-    <path d="M10 26Q40 11 70 26" fill="none" stroke="url(#bin-steel)" stroke-width="2.5" stroke-linecap="round"/>
-    <g id="bin-body">
-      <path d="M10 26Q40 41 70 26L63 82Q40 92 17 82Z" fill="url(#bin-metal)"/>
-      <g fill="none" stroke-width="1.6" stroke-linecap="round">
-        <g stroke="#0f1412" stroke-opacity=".55">
-          <path d="M22 32L26 79"/><path d="M31 34L33.5 81"/><path d="M40 34.5V82"/><path d="M49 34L46.5 81"/><path d="M58 32L54 79"/>
-        </g>
-        <g stroke="#fff" stroke-opacity=".13" transform="translate(1.7)">
-          <path d="M22 32L26 79"/><path d="M31 34L33.5 81"/><path d="M40 34.5V82"/><path d="M49 34L46.5 81"/><path d="M58 32L54 79"/>
-        </g>
-      </g>
-      <path d="M16.4 77Q40 87 63.6 77L63 82Q40 92 17 82Z" fill="#0f1412" fill-opacity=".6"/>
-      <path d="M10 26Q40 41 70 26" fill="none" stroke="url(#bin-steel)" stroke-width="3.2" stroke-linecap="round"/>
-    </g>
-    <g id="lid">
-      <path d="M8 24Q40 39 72 24Q40 8 8 24Z" fill="url(#bin-lid-metal)"/>
-      <path d="M8 24Q40 39 72 24" fill="none" stroke="url(#bin-steel)" stroke-width="2.6" stroke-linecap="round"/>
-      <path d="M15 22Q40 12 65 22" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.4" stroke-linecap="round"/>
-      <ellipse cx="40" cy="21" rx="9" ry="3.6" fill="#3c4a43"/>
-      <ellipse cx="40" cy="19" rx="7" ry="3" fill="url(#bin-steel)"/>
-    </g>
+<div id="main">
+  <section id="tray-col" aria-labelledby="tray-label">
+    <p class="col-label" id="tray-label">Tray</p>
+    <div id="tray"><p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p></div>
+  </section>
+  <section id="desk" aria-label="Desk">
+    <div id="plane"></div>
+    <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
+    <div id="zoom" aria-label="Zoom">
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" id="zoom-level" title="Reset zoom">100%</button>
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" id="zoom-reset">Reset</button>
+    </div>
+  </section>
+</div>
+
+<button id="bin" type="button" aria-label="Open the trash">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>
   </svg>
   <span id="bin-label">Trash</span>
 </button>
-<div id="bin-front" class="bin-part" aria-hidden="true">
-  <svg viewBox="0 0 80 92"><use href="#bin-body"/></svg>
-</div>
 
-<template id="ball-tpl">
-  <div class="ball" aria-hidden="true">
-    <svg viewBox="0 0 60 60">
-      <path fill="#f3eee1" d="M12 10L24 4L37 6L49 11L56 24L54 38L47 50L33 56L20 54L9 46L4 32L6 18Z"/>
-      <g stroke="#8d8368" stroke-opacity=".55" stroke-width=".7" stroke-linejoin="round">
-        <path fill="#fffdf6" d="M12 10L24 4L22 18Z"/><path fill="#f7f2e6" d="M24 4L37 6L38 16L22 18Z"/>
-        <path fill="#ebe5d6" d="M37 6L49 11L38 16Z"/><path fill="#dcd5c3" d="M49 11L56 24L45 30L38 16Z"/>
-        <path fill="#c8c0ac" d="M56 24L54 38L45 30Z"/><path fill="#b3aa94" d="M54 38L47 50L36 44L45 30Z"/>
-        <path fill="#a79e87" d="M47 50L33 56L36 44Z"/><path fill="#bdb49e" d="M33 56L20 54L21 42L36 44Z"/>
-        <path fill="#d1cab7" d="M20 54L9 46L21 42Z"/><path fill="#e4decd" d="M9 46L4 32L14 30L21 42Z"/>
-        <path fill="#f3eee1" d="M4 32L6 18L14 30Z"/><path fill="#fbf7ec" d="M6 18L12 10L22 18L14 30Z"/>
-        <path fill="#fffdf6" d="M22 18L38 16L30 30Z"/><path fill="#e6e0d0" d="M38 16L45 30L30 30Z"/>
-        <path fill="#c6bea9" d="M45 30L36 44L30 30Z"/><path fill="#d8d1be" d="M36 44L21 42L30 30Z"/>
-        <path fill="#ece6d7" d="M21 42L14 30L30 30Z"/><path fill="#f7f3e8" d="M14 30L22 18L30 30Z"/>
-      </g>
-      <g stroke="#1d1c19" stroke-opacity=".62" stroke-width="1.3" stroke-linecap="round">
-        <path d="M26 10L34 11"/><path d="M25 13L31 13.5"/><path d="M34 24L41 26"/><path d="M12 36L17 39"/><path d="M28 48L34 49"/>
-      </g>
-    </svg>
-  </div>
-</template>
-
-<div id="drag-layer"></div>
-<div id="toast" role="status" aria-live="polite"></div>
-
-<dialog id="trash-view" aria-labelledby="trash-title">
-  <div class="dlg-head">
-    <h2 id="trash-title">TRASH</h2>
-    <button id="trash-close" type="button">Close</button>
-  </div>
+<section id="trash-panel" aria-label="Trash">
+  <div class="panel-head"><h2>Trash</h2><button id="trash-close" type="button">Close</button></div>
   <ul id="trash-list"></ul>
-  <p id="trash-empty">The trash is empty.</p>
+  <p class="empty" id="trash-empty">The trash is empty.</p>
+</section>
+
+<dialog id="sheet" aria-label="Ticket">
+  <div class="sheet-top"><strong id="sheet-title"></strong><button id="sheet-close" type="button">Close</button></div>
+  <div id="sheet-body"></div>
+  <form id="sheet-form" hidden>
+    <textarea id="sheet-text" dir="auto" aria-label="Comment for the agent" placeholder="Write to the agent…" enterkeyhint="send"></textarea>
+    <button type="submit" class="primary" id="sheet-send" disabled>Send comment</button>
+  </form>
+  <div class="sheet-bar">
+    <button type="button" id="sheet-keep" class="primary">Keep</button>
+    <button type="button" id="sheet-trash" class="danger">Trash</button>
+    <button type="button" id="sheet-comment">Comment</button>
+  </div>
 </dialog>
 
-<dialog id="sound-view" aria-labelledby="sound-title">
-  <div class="dlg-head">
-    <h2 id="sound-title">SOUNDS</h2>
-    <button id="sound-close" type="button">Close</button>
-  </div>
-  <div id="sound-list">
-    <p>Plays each sound once, even with the sound off.</p>
-    <div>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="panel-head"><h2 id="settings-title">Settings</h2><button id="settings-close" type="button">Close</button></div>
+  <div class="settings-body">
+    <div class="settings-row"><button id="sound-toggle" type="button"></button><button id="notify-btn" type="button"></button></div>
+    <p>Hear each sound once, even with the sound off:</p>
+    <div class="settings-row" id="sound-list">
       <button type="button" data-sound="print">Printing</button>
       <button type="button" data-sound="land">Landing on the desk</button>
       <button type="button" data-sound="crumple">Crumple</button>
@@ -389,13 +298,19 @@ dialog::backdrop { background: rgba(10,7,4,.55); }
   </div>
 </dialog>
 
+<div id="drag-layer"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const tray = $('#tray'), desk = $('#desk'), dragLayer = $('#drag-layer'), bin = $('#bin'), binFront = $('#bin-front'), led = $('#led');
+const tray = $('#tray'), desk = $('#desk'), plane = $('#plane'), dragLayer = $('#drag-layer'), bin = $('#bin');
 const tickets = new Map();
 const els = new Map();
+const printedLog = []; // ids that printed live on this page
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const phone = matchMedia('(max-width: 700px)');
+const isPhone = () => phone.matches;
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -426,10 +341,9 @@ function toast(text) {
   toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 4000);
 }
 
-// ── Sound: everything is calculated here, no audio files ─────────────
+// ── Sound: all synthesized here, no audio files ──────────────────────
 let audio = null;
 try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-// A new key: the old one could hold an "off" that a click meant to unlock had written by mistake.
 let soundOn = store.get('td-sound-on') !== 'off';
 let pendingSound = null;  // a print that arrived while the browser still had audio locked
 let nextPrintAt = 0;      // on the audio clock, so prints follow each other in any tab
@@ -503,7 +417,7 @@ function fillPrint(data, rate) {
   }
 }
 function fillLand(data, rate) {
-  // A sheet settling on wood: a low, short thump and a breath of paper.
+  // A sheet settling: a low, short thump and a breath of paper.
   const n = data.length, lo = onePole(380, rate), hi = onePole(1900, rate);
   let a = 0, b = 0, phase = 0;
   for (let i = 0; i < n; i++) {
@@ -516,7 +430,7 @@ function fillLand(data, rate) {
   }
 }
 function fillCrumple(data, rate) {
-  // Paper crackle gathered around the folds of the animation.
+  // Paper crackle in a few quick bursts.
   const n = data.length, envelope = new Float32Array(n);
   const burst = (at, amp, tau) => {
     const start = Math.floor(at * rate), length = Math.floor(tau * rate * 5);
@@ -537,7 +451,6 @@ function fillCrumple(data, rate) {
     b += (noise - b) * hi;
     const rustle = 0.09 * smooth(i / (rate * 0.03));
     const dry = (b - a) * (Math.min(1.5, envelope[i]) + rustle);
-    // Three gentle low-pass stages after the envelope, so the snaps stay soft.
     s1 += (dry - s1) * soften;
     s2 += (s1 - s2) * soften;
     s3 += (s2 - s3) * soften;
@@ -545,7 +458,7 @@ function fillCrumple(data, rate) {
   }
 }
 function fillDrop(data, rate) {
-  // A paper ball tapping the bottom of the bin, and the lid settling.
+  // A paper ball tapping the bottom of the bin.
   const n = data.length, lo = onePole(900, rate);
   let a = 0;
   for (let i = 0; i < n; i++) {
@@ -578,7 +491,7 @@ async function play(name, options = {}) {
     const source = audio.createBufferSource();
     source.buffer = pcm(seconds, sound.fill, sound.level);
     source.connect(audio.destination);
-    let at = audio.currentTime + 0.01;
+    let at = audio.currentTime + 0.01 + (options.delay || 0);
     if (name === 'print') { at = Math.max(at, nextPrintAt); nextPrintAt = at + seconds; }
     source.start(at);
   } catch (error) {
@@ -591,10 +504,8 @@ function arm() {
 function notePress() { lockedAtPress = !!audio && audio.state !== 'running'; }
 addEventListener('pointerdown', notePress, true);
 addEventListener('keydown', notePress, true);
-// Different browsers count different events as the click that allows audio.
 for (const type of ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchend', 'keydown']) addEventListener(type, arm, true);
 if (audio) audio.addEventListener('statechange', () => {
-  drawControls();
   if (audio.state === 'running' && pendingSound) {
     const { name, options } = pendingSound;
     pendingSound = null;
@@ -605,25 +516,26 @@ if (audio) audio.addEventListener('statechange', () => {
 
 // ── Controls ─────────────────────────────────────────────────────────
 const canNotify = 'Notification' in window;
+function soundLabel() {
+  if (!audio) return 'No sound here';
+  if (!soundOn) return 'Sound: off';
+  return audio.state === 'running' ? 'Sound: on' : 'Click to enable sound';
+}
 function drawControls() {
-  const s = $('#sound-btn');
-  s.classList.remove('attention');
-  if (!audio) { s.textContent = 'No sound here'; s.disabled = true; }
-  else if (!soundOn) s.textContent = 'Sound: off';
-  else if (audio.state === 'running') s.textContent = 'Sound: on';
-  else { s.textContent = 'Click to enable sound'; s.classList.add('attention'); }
+  for (const b of [$('#sound-btn'), $('#sound-toggle')]) {
+    b.textContent = soundLabel();
+    b.disabled = !audio;
+    b.classList.toggle('attention', !!audio && soundOn && audio.state !== 'running');
+  }
   $('#sound-hint').hidden = !(pendingSound && soundOn && audio && audio.state !== 'running');
-
+  if ($('#sound-hint').hidden === false) $('#sound-btn').hidden = true; else $('#sound-btn').hidden = false;
   const n = $('#notify-btn');
-  n.classList.remove('attention');
   n.disabled = false;
-  n.title = '';
+  n.classList.remove('primary');
   if (!canNotify) { n.textContent = 'No notifications here'; n.disabled = true; }
   else if (Notification.permission === 'granted') { n.textContent = 'Notifications: on'; n.disabled = true; }
-  else if (Notification.permission === 'denied') {
-    n.textContent = 'Notifications: blocked'; n.disabled = true;
-    n.title = 'Allow notifications for this page in the browser\'s site settings.';
-  } else { n.textContent = 'Enable notifications'; n.classList.add('attention'); }
+  else if (Notification.permission === 'denied') { n.textContent = 'Notifications: blocked in the browser'; n.disabled = true; }
+  else { n.textContent = 'Enable notifications'; n.classList.add('primary'); }
 }
 async function askNotifications() {
   if (canNotify && Notification.permission === 'default') {
@@ -631,7 +543,7 @@ async function askNotifications() {
   }
   drawControls();
 }
-$('#sound-btn').addEventListener('click', () => {
+function toggleSound() {
   // The press that unlocks audio must not also turn the sound off: by the time this
   // click arrives, that same press has already made the audio run.
   if (soundOn && (lockedAtPress || !audio || audio.state !== 'running')) { arm(); return; }
@@ -639,16 +551,13 @@ $('#sound-btn').addEventListener('click', () => {
   store.set('td-sound-on', soundOn ? 'on' : 'off');
   if (!soundOn) pendingSound = null;
   drawControls();
-});
+}
+$('#sound-btn').addEventListener('click', toggleSound);
+$('#sound-toggle').addEventListener('click', toggleSound);
+$('#sound-hint').addEventListener('click', arm);
 $('#notify-btn').addEventListener('click', askNotifications);
-$('#welcome-btn').addEventListener('click', async () => {
-  store.set('td-switched-on', '1');
-  $('#welcome').hidden = true;
-  if (audio) { await audio.resume().catch(() => {}); play('print'); }
-  await askNotifications();
-});
-$('#preview-btn').addEventListener('click', () => $('#sound-view').showModal());
-$('#sound-close').addEventListener('click', () => $('#sound-view').close());
+$('#settings-btn').addEventListener('click', () => $('#settings').showModal());
+$('#settings-close').addEventListener('click', () => $('#settings').close());
 $('#sound-list').addEventListener('click', async e => {
   const name = e.target.dataset.sound;
   if (!name || !audio) return;
@@ -656,6 +565,13 @@ $('#sound-list').addEventListener('click', async e => {
   drawControls();
   play(name, { preview: true });
 });
+$('#welcome-btn').addEventListener('click', async () => {
+  store.set('td-switched-on', '1');
+  $('#welcome').hidden = true;
+  if (audio) { await audio.resume().catch(() => {}); play('print'); }
+  await askNotifications();
+});
+$('#welcome-later').addEventListener('click', () => { store.set('td-switched-on', '1'); $('#welcome').hidden = true; });
 if (!store.get('td-switched-on')) $('#welcome').hidden = false;
 drawControls();
 
@@ -667,6 +583,16 @@ function notify(title, body, tag) {
     n.onclick = () => { window.focus(); n.close(); };
   } catch {}
 }
+
+// ── Tabs (phone) ─────────────────────────────────────────────────────
+function showTab(name) {
+  document.body.dataset.tab = name;
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  store.set('td-tab', name);
+  if (name === 'trash') drawTrash();
+}
+$('#tabs').addEventListener('click', e => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); });
+showTab(['tray', 'desk', 'trash'].includes(store.get('td-tab')) ? store.get('td-tab') : 'tray');
 
 // ── Building a ticket ────────────────────────────────────────────────
 function fmtStamp(iso) {
@@ -700,8 +626,8 @@ function mk(tag, cls, text) {
   return e;
 }
 function autoDir(e) { e.dir = 'auto'; return e; }
-function button(text, onClick) {
-  const b = mk('button', '', text);
+function button(text, onClick, cls) {
+  const b = mk('button', cls || '', text);
   b.type = 'button';
   b.addEventListener('click', e => { e.stopPropagation(); onClick(); });
   return b;
@@ -709,19 +635,19 @@ function button(text, onClick) {
 function build(t) {
   const el = mk('article', `ticket kind-${t.kind}`);
   el.dataset.id = t.id;
-  el.style.setProperty('--tilt', ((t.id * 37) % 7 - 3) * 0.45 + 'deg');
   el.setAttribute('aria-label', `${t.kind} ticket ${number(t.id)}: ${t.title}`);
-
   const paper = mk('div', 'paper');
   // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
   const head = mk('header', 'head');
   const mark = mk('div', 'mark');
   mark.append(mk('span', '', MARKS[t.kind]));
   head.append(mascot(), mk('div', 'printed-name', 'CLAUDE'), mk('div', 'stamp', fmtStamp(t.createdAt)), mk('div', 'rule', PRINTER_RULE), mark);
-  const body = mk('div', 'body');
-  for (const line of t.lines) body.append(autoDir(mk('p', 'line', line)));
   paper.append(head, autoDir(mk('h2', 'title', t.title)));
-  if (t.lines.length) paper.append(body);
+  if (t.lines.length) {
+    const body = mk('div', 'body');
+    for (const line of t.lines) body.append(autoDir(mk('p', 'line', line)));
+    paper.append(body);
+  }
   paper.append(mk('div', 'rule closing', PRINTER_RULE));
   // Not on the real ticket, but the desk needs them: the id agents reply to, and who sent it.
   paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? '  from: ' + t.from : ''))));
@@ -729,7 +655,6 @@ function build(t) {
 
   const form = mk('form', 'composer');
   form.hidden = true;
-  form.noValidate = true;
   const area = autoDir(mk('textarea'));
   area.setAttribute('aria-label', `Comment on ticket ${number(t.id)}`);
   area.placeholder = 'Write to the agent…';
@@ -757,18 +682,17 @@ function build(t) {
 
   const actions = mk('div', 'actions');
   const keep = button('Keep on desk', () => keepOnDesk(t.id));
-  keep.className = 'keep';
+  keep.classList.add('keep');
   actions.append(keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
   el.append(paper, actions);
-
   el.addEventListener('pointerdown', e => beginDrag(e, el));
+  el.addEventListener('click', e => { if (isPhone() && !e.target.closest('button, textarea')) openSheet(t.id); });
   drawThread(el, t);
   els.set(t.id, el);
   return el;
 }
 function drawThread(el, t) {
-  const thread = el.querySelector('.thread');
-  thread.replaceChildren(...t.comments.map(c => {
+  el.querySelector('.thread').replaceChildren(...t.comments.map(c => {
     const note = mk('div', `note ${c.author}`);
     const by = c.author === 'owner' ? 'YOU' : 'AGENT';
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
@@ -784,12 +708,10 @@ function toggleComposer(el, focus) {
   form.hidden = false;
   el.classList.add('open');
   if (focus) form.querySelector('textarea').focus();
-  sizeDesk();
 }
 function closeComposer(el) {
   el.querySelector('.composer').hidden = true;
   el.classList.remove('open');
-  sizeDesk();
 }
 function closeOthers(except) {
   for (const el of els.values()) {
@@ -797,9 +719,7 @@ function closeOthers(except) {
     if (!el.querySelector('textarea').value.trim()) closeComposer(el);
   }
 }
-document.addEventListener('pointerdown', e => {
-  if (!e.target.closest('.ticket')) closeOthers(null);
-});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.ticket')) closeOthers(null); });
 
 // ── Placing a ticket ─────────────────────────────────────────────────
 function place(t) {
@@ -810,68 +730,56 @@ function place(t) {
     return;
   }
   if (!el) el = build(t);
-  if (t.state === 'tray' && el.parentElement && el.parentElement.classList.contains('feed')) return;
   el.classList.remove('lifted');
-  el.style.position = el.style.width = '';
+  el.style.position = el.style.transform = el.style.transformOrigin = '';
   el.querySelector('.keep').hidden = t.state !== 'tray';
   if (t.state === 'tray') {
-    el.style.left = el.style.top = el.style.zIndex = '';
+    el.style.left = el.style.top = el.style.zIndex = el.style.order = '';
     if (el.parentElement !== tray || trayOrderWrong(el, t.id)) {
-      const next = [...tray.children].find(c => Number(c.dataset.id) < t.id);
+      const next = [...tray.querySelectorAll('.ticket')].find(c => Number(c.dataset.id) < t.id);
       tray.insertBefore(el, next || null);
     }
   } else {
-    if (el.parentElement !== desk) desk.append(el);
-    const maxX = Math.max(0, desk.clientWidth - el.offsetWidth - 8);
-    el.style.left = Math.min(Math.max(0, t.x), maxX) + 'px';
+    if (el.parentElement !== plane) plane.append(el);
+    el.style.left = Math.max(0, t.x) + 'px';
     el.style.top = Math.max(0, t.y) + 'px';
     el.style.zIndex = t.z;
+    el.style.order = -t.z; // the phone's list: last moved first
   }
 }
 function trayOrderWrong(el, id) {
   const prev = el.previousElementSibling, next = el.nextElementSibling;
-  return (prev && Number(prev.dataset.id) < id) || (next && Number(next.dataset.id) > id);
-}
-function sizeDesk() {
-  let bottom = 0;
-  for (const el of desk.querySelectorAll('.ticket')) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
-  desk.style.minHeight = bottom ? `max(${window.innerWidth <= 620 ? '60dvh' : '100dvh'}, ${bottom + 130}px)` : '';
+  return (prev && prev.dataset.id && Number(prev.dataset.id) < id) || (next && Number(next.dataset.id) > id);
 }
 function drawCounts() {
   const all = [...tickets.values()];
   const inTray = all.filter(t => t.state === 'tray').length;
   const inTrash = all.filter(t => t.state === 'trash').length;
   document.title = inTray ? `(${inTray}) Ticket Desk` : 'Ticket Desk';
-  $('#tray-label').textContent = inTray ? `TRAY: ${inTray} TO REVIEW` : 'TRAY EMPTY';
-  const landed = Math.max(0, inTrash - flying); // a ball still in the air isn't in the bin yet
-  $('#bin-label').textContent = landed ? `Trash (${landed})` : 'Trash';
-  bin.classList.toggle('has-paper', landed > 0);
+  $('#tray-label').textContent = inTray ? `Tray · ${inTray} to review` : 'Tray';
+  $('#tab-tray').textContent = inTray ? `Tray ${inTray}` : 'Tray';
+  $('#tab-trash').textContent = inTrash ? `Trash ${inTrash}` : 'Trash';
+  $('#bin-label').textContent = inTrash ? `Trash ${inTrash}` : 'Trash';
+  $('#tray-empty').hidden = inTray > 0;
   $('#desk-empty').hidden = all.some(t => t.state === 'desk');
-  $('#desk-empty').style.display = $('#desk-empty').hidden ? 'none' : '';
-  sizeDesk();
-  if ($('#trash-view').open) drawTrash();
+  if ($('#trash-panel').classList.contains('open') || document.body.dataset.tab === 'trash') drawTrash();
 }
 
 // ── Taking in what the server says ───────────────────────────────────
 function apply(t) {
-  const old = tickets.get(t.id);
   tickets.set(t.id, t);
-  if (old && (els.has(t.id) || t.state === 'trash')) {
-    place(t);
-    const el = els.get(t.id);
-    if (el) drawThread(el, t);
-  } else if (!printing.has(t.id)) {
-    place(t);
-  }
+  place(t);
+  const el = els.get(t.id);
+  if (el) drawThread(el, t);
   drawCounts();
+  if (sheetId === t.id) drawSheet();
 }
 function announce(old, t) {
   if (!old) {
     notify(`${t.kind}: ${t.title}`, t.lines.slice(0, 3).join('\n'), 'ticket-' + t.id);
     return;
   }
-  const had = old.comments.length;
-  const newReplies = t.comments.slice(had).filter(c => c.author === 'agent');
+  const newReplies = t.comments.slice(old.comments.length).filter(c => c.author === 'agent');
   if (newReplies.length) {
     const last = newReplies[newReplies.length - 1];
     notify(`Reply on ${number(t.id)}: ${t.title}`, last.text, `reply-${last.id}`);
@@ -879,244 +787,171 @@ function announce(old, t) {
     if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   }
 }
-const printing = new Set();
-let printLine = Promise.resolve();
 const printSeconds = t => Math.min(1.5, 1.0 + 0.06 * t.lines.length);
-const wait = ms => new Promise(done => setTimeout(done, ms));
 let seenId = Number(store.get('td-seen')) || 0;
-const firstVisit = store.get('td-seen') === null;
+const firstVisit = store.get('td-seen') === null; // a first visit hasn't missed anything
 function markSeen(id) {
   if (id > seenId) { seenId = id; store.set('td-seen', String(id)); }
 }
 function queuePrint(t) {
-  printing.add(t.id);
   tickets.set(t.id, t);
   markSeen(t.id);
-  drawCounts();
-  // The sound goes straight to the audio clock; a held-back animation can't delay it.
-  if (t.state === 'tray') play('print', { seconds: printSeconds(t) });
-  printLine = printLine.then(() => printOne(t.id)).catch(error => {
-    // Whatever went wrong with the show, the ticket itself must appear.
-    console.error('Ticket Desk: print animation failed', error);
-    const el = els.get(t.id), feed = el && el.closest('.feed');
-    if (feed) feed.replaceWith(el);
-    const now = tickets.get(t.id);
-    if (now) place(now);
-  }).finally(() => {
-    printing.delete(t.id);
-    led.classList.remove('printing');
-    const now = tickets.get(t.id);
-    if (now) { place(now); drawCounts(); }
-  });
-}
-async function printOne(id) {
-  const t = tickets.get(id);
-  if (!t) return;
-  if (t.state !== 'tray') { place(t); return; }
-  const el = build(t);
-  el.querySelector('.keep').hidden = false;
-  const seconds = printSeconds(t);
-  if (calm || document.hidden) {
-    tray.insertBefore(el, tray.firstChild);
-    return;
+  printedLog.push(t.id);
+  place(t);
+  const el = els.get(t.id);
+  if (el && t.state === 'tray') {
+    play('print', { seconds: printSeconds(t) }); // straight to the audio clock
+    if (!isPhone()) $('#tray-col').scrollTop = 0;
+    if (!calm) el.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)' });
   }
-  const feed = mk('div', 'feed');
-  feed.dataset.id = id;
-  feed.append(el);
-  tray.scrollTop = 0;
-  tray.insertBefore(feed, tray.firstChild);
-  el.style.position = 'relative';
-  const height = el.offsetHeight;
-  el.style.position = '';
-  feed.style.height = '0px';
-  led.classList.add('printing');
-  // The paper stops as the motor does; the tear comes after.
-  const anim = feed.animate([{ height: '0px' }, { height: height + 'px' }], {
-    duration: (seconds - TEAR_SECONDS - 0.02) * 1000, easing: `steps(${Math.max(8, Math.round(height / 4))})`, fill: 'forwards',
-  });
-  // With no frames being drawn an animation never finishes, so it gets a deadline.
-  await Promise.race([anim.finished.catch(() => {}), wait(seconds * 1000 + 300)]);
-  await wait((TEAR_SECONDS + 0.02) * 1000);
-  anim.cancel();
-  led.classList.remove('printing');
-  feed.replaceWith(el);
-  const now = tickets.get(id);
-  if (now) { place(now); drawThread(el, now); }
+  drawCounts();
 }
 
 // ── Moves ────────────────────────────────────────────────────────────
 function freeSpot() {
-  const n = desk.querySelectorAll('.ticket').length;
-  const paperWidth = 640 * parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dot'));
-  const across = Math.max(1, Math.floor((desk.clientWidth - paperWidth) / 44));
-  const col = n % Math.min(across, 8);
-  return { x: 28 + col * 44, y: 76 + col * 30 + Math.floor(n / 8) * 26 };
+  // In desk coordinates, inside what the board shows right now.
+  const n = plane.querySelectorAll('.ticket').length;
+  const x0 = (32 - view.x) / view.scale, y0 = (32 - view.y) / view.scale;
+  return { x: Math.round(Math.max(0, x0) + (n % 6) * 36), y: Math.round(Math.max(0, y0) + (n % 6) * 28 + Math.floor(n / 6) * 24) };
 }
 function move(t, change) {
   const next = { ...t, ...change, state: change.state || t.state };
-  if (change.front) next.z = Math.max(...[...tickets.values()].map(v => v.z)) + 1;
+  if (change.front) next.z = Math.max(0, ...[...tickets.values()].map(v => v.z)) + 1;
   apply(next);
   send('PATCH', `/api/tickets/${t.id}`, change).then(apply, () => {});
 }
-function keepOnDesk(id) {
-  const t = tickets.get(id);
-  play('land');
-  move(t, { state: 'desk', ...freeSpot(), front: true });
+function settle(id) {
   const el = els.get(id);
-  if (el) el.querySelector('.actions button:not([hidden])').focus();
+  if (el && !calm) el.animate([{ transform: 'scale(1.03)' }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
+}
+function keepOnDesk(id) {
+  play('land');
+  move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true });
+  settle(id);
+  const el = els.get(id);
+  if (el && !isPhone()) el.querySelector('.actions button:not([hidden])').focus();
 }
 function toTrash(id) {
-  const t = tickets.get(id);
   const el = els.get(id);
   play('crumple');
-  // The animation runs on a copy, so the move is saved at once.
-  if (el && !calm) flyToBin(el);
-  move(t, { state: 'trash' });
+  play('drop', { delay: 0.24 });
+  if (el) toss(el);
+  move(tickets.get(id), { state: 'trash' });
+}
+function toss(el) {
+  // A quick throw at the bin: a copy flies, the ticket itself is already gone.
+  if (calm || !el.isConnected) return;
+  const r = el.getBoundingClientRect();
+  if (!r.width) return;
+  const k = r.width / el.offsetWidth;
+  const ghost = el.cloneNode(true);
+  ghost.className = 'ticket ghost';
+  Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: el.offsetWidth + 'px', position: 'fixed', transform: `scale(${k})`, margin: 0, zIndex: 1 });
+  dragLayer.append(ghost);
+  const target = isPhone() ? { x: r.left + r.width / 2, y: r.top } : (() => { const b = bin.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })();
+  const dx = target.x - r.left - r.width * 0.08, dy = target.y - r.top - r.height * 0.08;
+  ghost.animate([
+    { transform: `translate(0px, 0px) scale(${k}) rotate(0deg)`, opacity: 1 },
+    { transform: `translate(${dx}px, ${dy}px) scale(${k * 0.16}) rotate(28deg)`, opacity: 0.25 },
+  ], { duration: 240, easing: 'cubic-bezier(.5,0,.75,0)' }).finished.catch(() => {}).then(() => {
+    ghost.remove();
+    bin.classList.remove('gulp');
+    void bin.offsetWidth;
+    bin.classList.add('gulp');
+  });
 }
 function restore(id) {
   const t = tickets.get(id);
   if (t.x === null || t.y === null) move(t, { state: 'tray' });
   else move(t, { state: 'desk', front: true });
 }
-const FOLD_MS = 540;
-const FOLDS = [
-  { at: 0.2, pull: 0.2, rx: 12, ry: 15, rz: 2, size: 0.97, shade: 0.5 },
-  { at: 0.46, pull: 0.5, rx: 26, ry: 30, rz: 8, size: 0.88, shade: 0.8 },
-  { at: 0.74, pull: 0.8, rx: 38, ry: 42, rz: 22, size: 0.74, shade: 0.92 },
-  { at: 1, pull: 1, rx: 46, ry: 50, rz: 45, size: 0.6, shade: 0.95 },
-];
-let flying = 0;
-function drawLid() {
-  bin.classList.toggle('open', flying > 0 || bin.classList.contains('hot'));
+
+// ── Desk zoom and pan (desktop) ──────────────────────────────────────
+const MIN_ZOOM = 0.3, MAX_ZOOM = 2.5;
+const view = (() => {
+  try {
+    const v = JSON.parse(store.get('td-view'));
+    if (v && [v.scale, v.x, v.y].every(Number.isFinite) && v.scale >= MIN_ZOOM && v.scale <= MAX_ZOOM) return v;
+  } catch {}
+  return { scale: 1, x: 0, y: 0 };
+})();
+function drawView() {
+  plane.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+  desk.style.backgroundSize = `${24 * view.scale}px ${24 * view.scale}px`;
+  desk.style.backgroundPosition = `${view.x}px ${view.y}px`;
+  $('#zoom-level').textContent = Math.round(view.scale * 100) + '%';
+  store.set('td-view', JSON.stringify(view));
 }
-function setHot(hot) {
-  bin.classList.toggle('hot', hot);
-  binFront.classList.toggle('hot', hot);
-  drawLid();
+function zoomAt(factor, cx, cy) {
+  // Zooms about a point on the screen, so what is under it stays under it.
+  const r = desk.getBoundingClientRect();
+  if (cx === undefined) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+  const px = cx - r.left, py = cy - r.top;
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.scale * factor));
+  const k = scale / view.scale;
+  view.x = px - (px - view.x) * k;
+  view.y = py - (py - view.y) * k;
+  view.scale = scale;
+  drawView();
 }
-function foldedWad(paper, tilt) {
-  // Cut a copy of the ticket into tiles, then fold them in towards the middle in
-  // steps. Tiles overlap more as they pull in, so no gap ever opens.
-  const r = paper.getBoundingClientRect(), w = paper.offsetWidth, h = paper.offsetHeight;
-  const wad = mk('div', 'crumple');
-  wad.inert = true;
-  Object.assign(wad.style, {
-    left: r.left + r.width / 2 - w / 2 + 'px', top: r.top + r.height / 2 - h / 2 + 'px', width: w + 'px', height: h + 'px',
-  });
-  const cols = 4, cellW = w / cols;
-  const rows = Math.max(4, Math.min(9, Math.round(h / cellW))), cellH = h / rows;
-  const spreadX = 16 / (w / 2), spreadY = 16 / (h / 2);
-  const easing = 'cubic-bezier(.55,.05,.25,1)';
-  const animations = [];
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const tile = mk('div', 'crumple-tile');
-      const edge = 1.5, cx = (col + 0.5) * cellW, cy = (row + 0.5) * cellH;
-      tile.style.clipPath = `inset(${row * cellH - edge}px ${w - (col + 1) * cellW - edge}px ${h - (row + 1) * cellH - edge}px ${col * cellW - edge}px)`;
-      tile.style.transformOrigin = `${cx}px ${cy}px`;
-      tile.style.zIndex = Math.floor(Math.random() * 20);
-      const sheet = paper.cloneNode(true);
-      const shade = mk('div', 'crumple-shade');
-      const light = 'rgba(255,255,250,.4)', dark = 'rgba(54,40,20,.62)';
-      shade.style.background = `linear-gradient(${Math.floor(Math.random() * 360)}deg, ${dark}, ${light} 55%, ${dark})`;
-      sheet.append(shade);
-      tile.append(sheet);
-      wad.append(tile);
-      const rxSign = row % 2 ? 1 : -1, rySign = col % 2 ? 1 : -1, rzSign = Math.random() < 0.5 ? 1 : -1;
-      const dx = cx - w / 2, dy = cy - h / 2;
-      const keys = [{ offset: 0, easing, transform: 'translate(0px, 0px) rotateX(0deg) rotateY(0deg) rotate(0deg) scale(1)' }];
-      const shadeKeys = [{ offset: 0, easing, opacity: 0 }];
-      for (const f of FOLDS) {
-        const jitter = (1 - f.pull) * 8 + 2;
-        const x = dx * (spreadX - 1) * f.pull + (Math.random() - 0.5) * jitter;
-        const y = dy * (spreadY - 1) * f.pull + (Math.random() - 0.5) * jitter;
-        const vary = 0.7 + Math.random() * 0.45;
-        keys.push({
-          offset: f.at, easing,
-          transform: `translate(${x}px, ${y}px) rotateX(${rxSign * f.rx * vary}deg) rotateY(${rySign * f.ry * vary}deg) rotate(${rzSign * f.rz * vary}deg) scale(${f.size})`,
-        });
-        shadeKeys.push({ offset: f.at, easing, opacity: f.shade });
-      }
-      animations.push(tile.animate(keys, { duration: FOLD_MS, fill: 'both' }));
-      animations.push(shade.animate(shadeKeys, { duration: FOLD_MS, fill: 'both' }));
-    }
+function resetView() { Object.assign(view, { scale: 1, x: 0, y: 0 }); drawView(); }
+$('#zoom-in').addEventListener('click', () => zoomAt(1.2));
+$('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.2));
+$('#zoom-level').addEventListener('click', resetView);
+$('#zoom-reset').addEventListener('click', resetView);
+desk.addEventListener('wheel', e => {
+  if (isPhone()) return;
+  e.preventDefault();
+  // A trackpad pinch arrives as ctrl + wheel.
+  if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.1 : 0.0025)), e.clientX, e.clientY);
+  else { view.x -= e.deltaX; view.y -= e.deltaY; drawView(); }
+}, { passive: false });
+const touches = new Map();
+let pan = null, pinch = null;
+desk.addEventListener('pointerdown', e => {
+  if (isPhone() || e.target.closest('.ticket, #zoom')) return;
+  desk.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 1) pan = { x: e.clientX, y: e.clientY };
+  if (touches.size === 2) {
+    pan = null;
+    const [a, b] = [...touches.values()];
+    pinch = Math.hypot(a.x - b.x, a.y - b.y);
   }
-  animations.push(wad.animate([
-    { opacity: 1, transform: `rotate(${tilt}deg)` },
-    { offset: 0.88, opacity: 1, transform: `rotate(${tilt - 10}deg)` },
-    { opacity: 0, transform: `rotate(${tilt - 12}deg)` },
-  ], { duration: FOLD_MS, fill: 'both' }));
-  dragLayer.append(wad);
-  return { wad, animations, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-}
-function flightKeys(x0, y0, x1, y1, apex) {
-  // A thrown ball: straight across, up and down under one gravity.
-  const up = y0 - apex, down = y1 - apex;
-  const peak = Math.sqrt(up) / (Math.sqrt(up) + Math.sqrt(down));
-  const spin = 520 + Math.random() * 300;
-  const keys = [];
-  for (let i = 0; i <= 32; i++) {
-    const t = i / 32;
-    const y = t < peak ? apex + up * ((peak - t) / peak) ** 2 : apex + down * ((t - peak) / (1 - peak)) ** 2;
-    const size = 1 - 0.2 * smooth((t - 0.6) / 0.4);
-    keys.push({ offset: t, transform: `translate(${x0 + (x1 - x0) * t - 23}px, ${y - 23}px) rotate(${spin * t}deg) scale(${size})` });
+  desk.classList.add('panning');
+});
+desk.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && touches.size === 2) {
+    const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    zoomAt(d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    pinch = d;
+  } else if (pan) {
+    view.x += e.clientX - pan.x;
+    view.y += e.clientY - pan.y;
+    pan = { x: e.clientX, y: e.clientY };
+    drawView();
   }
-  return { keys, peak, up, down };
-}
-function flyToBin(el) {
-  const paper = el.querySelector('.paper');
-  const tilt = el.classList.contains('lifted') ? 1.5 : el.closest('#desk') ? parseFloat(getComputedStyle(el).getPropertyValue('--tilt')) || 0 : 0;
-  const { wad, animations, cx, cy } = foldedWad(paper, tilt);
-  flying++;
-  drawLid();
+});
+for (const type of ['pointerup', 'pointercancel']) desk.addEventListener(type, e => {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+  if (!touches.size) { pan = null; desk.classList.remove('panning'); }
+});
+drawView();
 
-  const art = bin.querySelector('svg').getBoundingClientRect();
-  const mouthX = art.left + art.width / 2, mouthY = art.top + art.height * 26 / 92;
-  const endY = mouthY + art.height * 0.42;
-  const highest = Math.min(cy, mouthY);
-  const distance = Math.hypot(mouthX - cx, mouthY - cy);
-  const apex = Math.max(Math.min(36, highest - 40), highest - Math.max(80, distance * 0.28));
-  const { keys, peak, down } = flightKeys(cx, cy, mouthX, endY, apex);
-  const flightMs = Math.min(740, Math.max(430, 360 + distance * 0.42));
-  const launch = FOLD_MS + 10; // the wad is gone and the ball has taken its place
-
-  const ball = $('#ball-tpl').content.firstElementChild.cloneNode(true);
-  Object.assign(ball.style, { left: '0px', top: '0px' });
-  dragLayer.append(ball);
-  const flight = ball.animate(keys, { delay: launch, duration: flightMs, easing: 'linear', fill: 'both' });
-  const appear = ball.firstElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { delay: FOLD_MS - 110, duration: 90, fill: 'both' });
-  // Once falling past the rim, the ball is behind the bin's front wall.
-  const rimAt = peak + (1 - peak) * Math.sqrt(Math.max(0, (mouthY - apex) / down));
-  const behind = binFront.animate([{ zIndex: 8600 }, { zIndex: 8600 }], {
-    delay: launch + flightMs * rimAt, duration: flightMs * (1 - rimAt) + 40,
-  });
-  const running = [...animations, flight, appear, behind];
-  return Promise.all(running.map(a => a.finished)).catch(() => {}).then(() => {
-    wad.remove();
-    ball.remove();
-    flying--;
-    drawLid();
-    for (const part of [bin, binFront]) {
-      part.classList.remove('gulp');
-      void part.offsetWidth;
-      part.classList.add('gulp');
-    }
-    play('drop');
-    drawCounts();
-  });
-}
-
-// ── Dragging ─────────────────────────────────────────────────────────
+// ── Dragging tickets (desktop only) ──────────────────────────────────
 function beginDrag(e, el) {
-  if (e.button !== 0 || e.target.closest('button, textarea')) return;
+  if (isPhone() || e.button !== 0 || e.target.closest('button, textarea')) return;
   if (el.classList.contains('open') && e.target.closest('.body, .thread')) return;
   if (e.pointerType === 'touch' && !e.target.closest('.head')) return;
   const id = Number(el.dataset.id);
   const start = { x: e.clientX, y: e.clientY };
   const rect = el.getBoundingClientRect();
+  const scale = el.parentElement === plane ? view.scale : 1;
   const off = { x: e.clientX - rect.left, y: e.clientY - rect.top };
   let moved = false;
-
   const onMove = ev => {
     if (!moved) {
       if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
@@ -1124,14 +959,12 @@ function beginDrag(e, el) {
       drag = { id };
       dragLayer.append(el);
       el.classList.add('lifted');
-      el.style.position = 'fixed';
-      el.style.width = rect.width + 'px';
-      el.style.zIndex = '';
+      Object.assign(el.style, { position: 'fixed', transformOrigin: '0 0', transform: `scale(${scale})`, zIndex: '' });
     }
     ev.preventDefault();
     el.style.left = (ev.clientX - off.x) + 'px';
     el.style.top = (ev.clientY - off.y) + 'px';
-    setHot(overBin(ev));
+    bin.classList.toggle('hot', overBin(ev));
   };
   const finish = ev => {
     removeEventListener('pointermove', onMove);
@@ -1146,20 +979,21 @@ function beginDrag(e, el) {
       return;
     }
     drag = null;
-    if (ev.type === 'pointercancel') { setHot(false); place(t); return; }
-    const station = $('#station').getBoundingClientRect();
-    const deskRect = desk.getBoundingClientRect();
-    const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     const dropped = overBin(ev);
-    setHot(false);
+    bin.classList.remove('hot');
+    if (ev.type === 'pointercancel') { place(t); return; }
+    const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const board = desk.getBoundingClientRect();
     if (dropped) {
       toTrash(id);
-    } else if (inside(deskRect, ev.clientX, ev.clientY)) {
-      const x = Math.round(ev.clientX - off.x - deskRect.left);
-      const y = Math.round(ev.clientY - off.y - deskRect.top);
+    } else if (inside(board, ev.clientX, ev.clientY)) {
+      // The screen spot of the ticket's corner, turned into desk coordinates.
+      const x = (ev.clientX - off.x - board.left - view.x) / view.scale;
+      const y = (ev.clientY - off.y - board.top - view.y) / view.scale;
       play('land');
-      move(t, { state: 'desk', x: Math.max(0, x), y: Math.max(0, y), front: true });
-    } else if (inside(station, ev.clientX, ev.clientY)) {
+      move(t, { state: 'desk', x: Math.round(Math.max(0, x)), y: Math.round(Math.max(0, y)), front: true });
+      settle(id);
+    } else if (inside($('#tray-col').getBoundingClientRect(), ev.clientX, ev.clientY)) {
       move(t, { state: 'tray' });
     } else {
       place(t);
@@ -1170,16 +1004,15 @@ function beginDrag(e, el) {
   addEventListener('pointercancel', finish);
 }
 function overBin(ev) {
-  const r = bin.getBoundingClientRect(), m = 14;
-  return ev.clientX >= r.left - m && ev.clientX <= r.right + m && ev.clientY >= r.top - m && ev.clientY <= r.bottom + m;
+  const r = bin.getBoundingClientRect(), m = 16;
+  return r.width > 0 && ev.clientX >= r.left - m && ev.clientX <= r.right + m && ev.clientY >= r.top - m && ev.clientY <= r.bottom + m;
 }
 
-// ── Trash view ───────────────────────────────────────────────────────
+// ── Trash ────────────────────────────────────────────────────────────
 function drawTrash() {
   const list = [...tickets.values()].filter(t => t.state === 'trash')
     .sort((a, b) => (b.trashedAt || '').localeCompare(a.trashedAt || '') || b.id - a.id);
   $('#trash-empty').hidden = list.length > 0;
-  $('#trash-empty').style.display = list.length ? 'none' : '';
   $('#trash-list').replaceChildren(...list.map(t => {
     const li = mk('li');
     li.dataset.id = t.id;
@@ -1192,10 +1025,9 @@ function drawTrash() {
         forGood.textContent = 'Really delete?';
         setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
       }
-    });
+    }, 'danger');
     actions.append(button('Restore', () => restore(t.id)), forGood);
-    li.append(autoDir(mk('div', 'row-title', t.title)),
-      mk('div', 'row-meta', `${t.kind}  ${number(t.id)}  ${fmtStamp(t.createdAt)}`), actions);
+    li.append(autoDir(mk('div', 'row-title', t.title)), mk('div', 'row-meta', `${MARKS[t.kind]}  ${number(t.id)}  ${fmtStamp(t.createdAt)}`), actions);
     return li;
   }));
 }
@@ -1205,12 +1037,58 @@ function forget(id) {
   if (el) { el.remove(); els.delete(id); }
   drawCounts();
 }
-bin.addEventListener('click', () => { drawTrash(); $('#trash-view').showModal(); });
-$('#trash-close').addEventListener('click', () => $('#trash-view').close());
-$('#trash-view').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-$('#sound-view').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+bin.addEventListener('click', () => { drawTrash(); $('#trash-panel').classList.add('open'); });
+$('#trash-close').addEventListener('click', () => $('#trash-panel').classList.remove('open'));
+addEventListener('keydown', e => { if (e.key === 'Escape') $('#trash-panel').classList.remove('open'); });
 
-// ── Live updates ─────────────────────────────────────────────────────
+// ── An open ticket on a phone: actions at the bottom ─────────────────
+let sheetId = null;
+function openSheet(id) {
+  sheetId = id;
+  $('#sheet-form').hidden = true;
+  drawSheet();
+  if (!$('#sheet').open) $('#sheet').showModal();
+  $('#sheet-close').focus();
+}
+function drawSheet() {
+  const t = tickets.get(sheetId), el = els.get(sheetId);
+  if (!t || t.state === 'trash' || !el) { closeSheet(); return; }
+  const copy = el.querySelector('.paper').cloneNode(true);
+  copy.querySelector('.composer').remove();
+  const holder = mk('div', 'ticket');
+  holder.append(copy);
+  $('#sheet-body').replaceChildren(holder);
+  $('#sheet-title').textContent = `${MARKS[t.kind]}  ${number(t.id)}`;
+  $('#sheet-keep').hidden = t.state !== 'tray';
+}
+function closeSheet() {
+  sheetId = null;
+  if ($('#sheet').open) $('#sheet').close();
+}
+$('#sheet').addEventListener('close', () => { sheetId = null; });
+$('#sheet-close').addEventListener('click', closeSheet);
+$('#sheet-keep').addEventListener('click', () => { keepOnDesk(sheetId); closeSheet(); });
+$('#sheet-trash').addEventListener('click', () => { const id = sheetId; closeSheet(); toTrash(id); });
+$('#sheet-comment').addEventListener('click', () => {
+  $('#sheet-form').hidden = false;
+  $('#sheet-text').focus();
+  $('#sheet-text').scrollIntoView({ block: 'nearest' });
+});
+$('#sheet-text').addEventListener('input', () => { $('#sheet-send').disabled = !$('#sheet-text').value.trim(); });
+$('#sheet-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('#sheet-text').value.trim();
+  if (!text || !sheetId) return;
+  $('#sheet-send').disabled = true;
+  try {
+    apply(await send('POST', `/api/tickets/${sheetId}/comments`, { text }));
+    $('#sheet-text').value = '';
+    $('#sheet-form').hidden = true;
+    toast('Comment sent');
+  } catch { $('#sheet-send').disabled = false; }
+});
+
+// ── Live updates: a WebSocket, with a slow poll underneath ───────────
 const POLL_MS = 10000;          // the safety net under the socket
 const SILENT_LIMIT_MS = 25000;  // the server pings every 10 s; this long without a word means dead
 const MAX_ANIMATED_CATCH_UP = 3;
@@ -1236,12 +1114,11 @@ async function refresh() {
   refreshing = true;
   try { reconcile(await api('GET', '/api/tickets'), null); } catch {} finally { refreshing = false; }
 }
-
 let socket = null, backoff = 500, retry = null, lastHeard = 0;
 function setLive(live, why) {
-  led.classList.toggle('offline', !live);
+  $('#dot').className = live ? 'live' : 'offline';
   $('#conn').textContent = live ? 'LIVE' : 'OFFLINE';
-  led.title = live ? 'Connected: tickets arrive as they print' : why;
+  $('#dot').title = live ? 'Connected: tickets arrive as they print' : why;
 }
 function connect() {
   clearTimeout(retry);
@@ -1295,10 +1172,6 @@ setInterval(refresh, POLL_MS);
 setTimeout(() => { if (!hasLoaded) refresh(); }, 2500); // if the socket can't open, show the desk anyway
 for (const type of ['focus', 'online']) addEventListener(type, () => { reconnectNow(); refresh(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { reconnectNow(); refresh(); } });
-addEventListener('resize', () => {
-  for (const t of tickets.values()) if (t.state === 'desk') place(t);
-  sizeDesk();
-});
 </script>
 </body>
 </html>

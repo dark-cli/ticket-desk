@@ -1,23 +1,23 @@
 # Ticket Desk
 
-A virtual receipt printer and desk for one person working with AI agents. Agents print tickets; they arrive with a printing sound and a notification. You crumple them into the trash or keep them on your desk, and you can comment on one for the agent to read.
+A small ticket app between one person and their AI agents. Agents print tickets (shaped like the real 80 mm receipt printer's, mascot and all); they arrive live with a printing sound and a notification. Keep them on the desk, toss them in the trash, or comment on one for the agent to read.
 
-Local only: the server binds to 127.0.0.1, with no login and no outside services. Python with one library (aiohttp: HTTP and WebSocket on one port), one HTML page, SQLite in `data/` (git-ignored).
+The server binds to 127.0.0.1 only. Python with aiohttp (HTTP and WebSocket on one port) and PyJWT, one HTML page, SQLite in `data/` (git-ignored). No outside services; remote access goes through Cloudflare Access (below).
 
-**Open:** http://127.0.0.1:4747 and click "Switch on sound and notifications" once.
+**Open:** http://127.0.0.1:4747 and allow sound and notifications once.
 
 ## Run
 
-It runs as a systemd user service:
+It runs as a systemd user service, from a venv:
 
-    systemctl --user status ticket-desk
-    systemctl --user restart ticket-desk
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    cp ticket-desk.service ~/.config/systemd/user/ && systemctl --user enable --now ticket-desk
+    systemctl --user restart ticket-desk          # also how a change to the page is published
+    journalctl --user -u ticket-desk              # connections, pushes, refusals (ids only)
 
-To install it on a new machine, copy `ticket-desk.service` to `~/.config/systemd/user/` and run `systemctl --user enable --now ticket-desk`.
+By hand: `.venv/bin/python server.py`. `TICKET_DESK_PORT` and `TICKET_DESK_DATA` change the port and the data folder; the CLI's `TICKET_DESK_URL` points it elsewhere.
 
-It needs a venv with aiohttp, which the service uses: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
-
-By hand: `.venv/bin/python server.py`. The page gets each new ticket, comment, reply and move over a WebSocket at `/ws`, catches up by last-seen id when it reconnects, and polls every 10 s as a safety net; LIVE or OFFLINE on the printer shows the connection. The server logs connections and pushes (ids only): `journalctl --user -u ticket-desk`. `TICKET_DESK_PORT` and `TICKET_DESK_DATA` change the port and the data folder. The CLI's `TICKET_DESK_URL` points it at another port.
+Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ticket, comment, reply and move; the page reconnects with backoff, sends the last ticket id it saw and gets what it missed, notices a socket gone quiet, and also polls every 10 s. LIVE or OFFLINE next to the name shows the connection.
 
 ## CLI: `bin/ticket`
 
@@ -29,8 +29,30 @@ By hand: `.venv/bin/python server.py`. The page gets each new ticket, comment, r
 
 `inbox --from NAME` keeps to tickets printed with that `--from` name. The command exits non-zero with a clear message if the server isn't running.
 
-## On the page
+## The page
 
-Tickets copy the real 80 mm printer's layout (`~/.claude/claude-print.py`) at 1 printer dot = 0.625 CSS px. "Hear the sounds" plays each sound; the levels and pitches to tune are the constants above the sound functions in `index.html`. The server reads `index.html` once at startup, so restart the service to publish a change to the page.
+Desktop: new tickets wait in the Tray column. Drag one onto the desk (anywhere; positions are kept in desk coordinates), back to the tray, or onto Trash. Zoom with ctrl + wheel, a trackpad pinch or the − / + / Reset buttons; pan with the wheel or by dragging empty desk. Click a ticket to bring it forward and comment (Ctrl+Enter sends). Every action also has a button.
 
-Drag a ticket anywhere on the desk, or into the bin. Click a ticket to bring it to the front and comment (Ctrl+Enter sends). Every action also has a button. On a phone, drag by the ticket's header. Click the bin to restore tickets or delete them for good.
+Phone: Tray, Desk and Trash tabs, no dragging. Tap a ticket to open it; Keep, Trash and Comment are big buttons at the bottom.
+
+Settings: sound on or off, notifications, and a preview of each sound. The levels and pitches to tune by ear are the constants above the sound functions in `index.html`.
+
+## Remote access (Cloudflare Access)
+
+Requests from this PC (loopback, a 127.0.0.1 or localhost Host, no Cloudflare headers) work as they are. Anything that comes through the tunnel (it carries `Cf-Access-Jwt-Assertion`, `Cf-Ray` or `Cf-Connecting-Ip`, or another Host) must carry a valid Cloudflare Access token: the signature is checked against the team's certs (cached; an unknown key id fetches them again, at most every 30 s), and `aud`, `iss`, `exp` and the email are checked. Everything else gets 403: the page, the API and the WebSocket. The check is `authorised()` in `server.py`.
+
+Until `data/access.json` exists and is complete, every tunnel request is refused. It is never committed:
+
+    {
+      "team": "your-team-name",
+      "aud": "the Access application's Application Audience (AUD) tag",
+      "emails": ["you@example.com"],
+      "hostname": "desk.kaleem.dev"
+    }
+
+- `team`: the Zero Trust team name, as in `https://<team>.cloudflareaccess.com` (Zero Trust → Settings → Custom pages / team domain).
+- `aud`: Zero Trust → Access → Applications → the desk's application → Overview → Application Audience (AUD) Tag.
+- `emails`: who may sign in (matched without case). Keep it the same as the Access policy.
+- `hostname`: the public hostname the tunnel serves; `https://<hostname>` is also allowed as an Origin.
+
+The file is reread when it changes; no restart needed. Setup on Cloudflare's side: a self-hosted Access application for the hostname with a policy allowing only the owner's email, then the tunnel's public hostname pointing at `http://127.0.0.1:4747`.
