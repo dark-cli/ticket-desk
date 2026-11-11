@@ -122,6 +122,34 @@ class Desk:
             )
         return self.get(cur.lastrowid)
 
+    def open(self, body):
+        """A ticket the owner opens for an agent: on his desk at once, his message its first comment."""
+        to = clean_text(body.get("to"), "to")
+        title = clean_text(body.get("title"), "title")
+        text = clean_text(body.get("text"), "message")
+        x, y = body.get("x"), body.get("y")
+        for value in (x, y):
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+                raise BadRequest("x and y must be numbers")
+        with self.db:
+            z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
+            cur = self.db.execute(
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, x, y, z)"
+                " VALUES ('OWNER',?,'[]',?,?,'desk',?,?,?)",
+                (title, to, now(), x, y, z),
+            )
+            self.db.execute(
+                "INSERT INTO comments (ticket_id, author, text, created_at) VALUES (?,'owner',?,?)",
+                (cur.lastrowid, text, now()),
+            )
+        return self.get(cur.lastrowid)
+
+    def senders(self):
+        rows = self.db.execute(
+            "SELECT sender FROM tickets WHERE sender != '' GROUP BY sender ORDER BY MAX(id) DESC"
+        ).fetchall()
+        return [r[0] for r in rows]
+
     def update(self, ticket_id, body):
         ticket = self.get(ticket_id)
         state = body.get("state", ticket["state"])
@@ -467,6 +495,18 @@ async def create(request):
     return json_response(ticket, 201)
 
 
+async def open_ticket(request):
+    ticket = desk.open(await read_json(request))
+    log.info("owner opened #%d", ticket["id"])
+    hub.comment_arrived()
+    await hub.publish({"type": "new", "ticket": ticket})
+    return json_response(ticket, 201)
+
+
+async def senders(request):
+    return json_response(desk.senders())
+
+
 async def change(request):
     ticket = desk.update(ticket_id(request), await read_json(request))
     await hub.publish({"type": "update", "ticket": ticket})
@@ -520,6 +560,8 @@ def make_app():
         web.get("/api/tickets", list_tickets),
         web.get("/api/inbox", inbox),
         web.post("/api/tickets", create),
+        web.post("/api/tickets/open", open_ticket),
+        web.get("/api/senders", senders),
         web.patch(r"/api/tickets/{id:\d+}", change),
         web.delete(r"/api/tickets/{id:\d+}", remove),
         web.post(r"/api/tickets/{id:\d+}/comments", comment),

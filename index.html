@@ -65,7 +65,8 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 #main { display: grid; grid-template-columns: var(--tray) minmax(0, 1fr); height: calc(100dvh - var(--bar)); }
 #tray-col { overflow-y: auto; border-inline-end: 1px solid var(--line); }
 .col-label { margin: 0; padding: 12px 16px 0; font-size: 12px; color: var(--muted); }
-#tray { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 12px 0 80px; }
+#tray { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 18px; padding: 12px 12px 80px; }
+#tray > .empty { flex-basis: 100%; }
 .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 28px 16px; margin: 0; }
 #desk {
   position: relative; overflow: hidden; touch-action: none; cursor: grab;
@@ -142,6 +143,21 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 .sender { margin-top: var(--line-h); font-size: 10px; line-height: 1.4; color: var(--faded); text-align: center; overflow-wrap: anywhere; }
 .ticket.open .body, .ticket.open .thread { user-select: text; -webkit-user-select: text; cursor: text; }
 .thread:empty { display: none; }
+.thread.folded > .note { display: none; }
+.fold-toggle { justify-self: start; font-size: 11px; min-height: 24px; padding: 2px 8px; color: var(--faded); border-color: #c9c5bb; background: transparent; }
+.kind-OWNER .mark span { transform: none; }
+/* Tray width: drag its edge */
+#main { position: relative; }
+#tray-resize { position: absolute; inset-block: 0; inset-inline-start: calc(var(--tray) - 4px); width: 8px; cursor: col-resize; z-index: 25; touch-action: none; }
+#tray-resize:hover, #tray-resize.dragging { background: var(--accent); opacity: .35; }
+#tray .ticket { max-width: calc(100% - 24px); }
+#new-form { display: grid; gap: 10px; padding: 14px; }
+#new-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+#new-form input, #new-form textarea {
+  width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui);
+}
+#new-form textarea { min-height: 110px; resize: vertical; }
+#new-form .row-actions { justify-content: end; }
 .thread { margin-top: var(--line-h); padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; line-height: 1.4; }
 .note-meta { font-size: 10px; letter-spacing: .05em; color: var(--faded); font-weight: 700; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -199,7 +215,8 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   #tabs { display: flex; gap: 4px; }
   #tabs button { border-color: transparent; padding: 6px 8px; }
   #tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); font-weight: 600; }
-  #settings-btn span, .brand { display: none; }
+  #settings-btn span, #new-btn span, .brand { display: none; }
+  #new-btn { min-width: 40px; font-size: 18px; padding: 2px 10px; }
   #main { display: block; height: auto; }
   #tray-col { border: 0; overflow: visible; }
   .col-label { display: none; }
@@ -207,7 +224,9 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   #plane { position: static; transform: none !important; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 12px 0 80px; }
   #plane .ticket { position: static !important; }
   #desk-empty { position: static; padding: 28px 16px; }
-  #zoom, #bin, .actions { display: none !important; }
+  #zoom, #bin, .actions, #tray-resize { display: none !important; }
+  #tray { flex-direction: column; flex-wrap: nowrap; align-items: center; }
+  #tray .ticket { max-width: none; }
   .ticket, #plane .ticket, #tray .ticket { cursor: pointer; }
   #trash-panel { position: static; display: none; width: auto; box-shadow: none; border: 0; background: none; }
   #trash-panel .panel-head { display: none; }
@@ -230,6 +249,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     <button type="button" role="tab" id="tab-trash" data-tab="trash" aria-selected="false">Trash</button>
   </nav>
   <span class="spacer"></span>
+  <button id="new-btn" type="button" class="primary" aria-label="New ticket">+<span> New ticket</span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"></button>
   <button id="settings-btn" type="button" aria-label="Settings">⚙<span> Settings</span></button>
@@ -245,6 +265,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     <p class="col-label" id="tray-label">Tray</p>
     <div id="tray"><p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p></div>
   </section>
+  <div id="tray-resize" role="separator" aria-orientation="vertical" aria-label="Resize the tray" title="Drag to resize · double-click to reset" tabindex="0"></div>
   <section id="desk" aria-label="Desk">
     <div id="plane"></div>
     <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
@@ -282,6 +303,17 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     <button type="button" id="sheet-trash" class="danger">Trash</button>
     <button type="button" id="sheet-comment">Comment</button>
   </div>
+</dialog>
+
+<dialog id="new-ticket" aria-labelledby="new-title">
+  <div class="panel-head"><h2 id="new-title">New ticket</h2><button id="new-close" type="button">Close</button></div>
+  <form id="new-form">
+    <label>To agent<input id="new-to" list="new-senders" required autocomplete="off" placeholder="clinic-main"></label>
+    <datalist id="new-senders"></datalist>
+    <label>Title<input id="new-ticket-title" dir="auto" required autocomplete="off"></label>
+    <label>Message<textarea id="new-text" dir="auto" required placeholder="Enter sends, Shift+Enter is a new line"></textarea></label>
+    <div class="row-actions"><button type="button" id="new-cancel">Cancel</button><button type="submit" class="primary" id="new-send">Send ticket</button></div>
+  </form>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settings-title">
@@ -602,7 +634,7 @@ function fmtStamp(iso) {
   const clock = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
   return `${part({ weekday: 'short' })} ${part({ day: '2-digit' })} ${part({ month: 'short' })}, ${clock}`;
 }
-const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', DONE: '* DONE *', FYI: '- FYI -' };
+const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', DONE: '* DONE *', FYI: '- FYI -', OWNER: '> FROM YOU <' };
 const PRINTER_RULE = '='.repeat(42);
 // The mascot from the real printer's raster, 144 x 96 dots, as rectangles.
 const MASCOT = 'M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z';
@@ -650,7 +682,7 @@ function build(t) {
   }
   paper.append(mk('div', 'rule closing', PRINTER_RULE));
   // Not on the real ticket, but the desk needs them: the id agents reply to, and who sent it.
-  paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? '  from: ' + t.from : ''))));
+  paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? (t.kind === 'OWNER' ? '  to: ' : '  from: ') + t.from : ''))));
   paper.append(mk('div', 'thread'));
 
   const form = mk('form', 'composer');
@@ -663,7 +695,8 @@ function build(t) {
   sendBtn.disabled = true;
   area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim(); });
   area.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
+    // Like the Claude CLI: Enter sends, Shift+Enter is a new line (not while a keyboard is still composing a letter)
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
     if (e.key === 'Escape') { closeComposer(el); e.stopPropagation(); }
   });
   form.addEventListener('submit', async e => {
@@ -691,16 +724,41 @@ function build(t) {
   els.set(t.id, el);
   return el;
 }
+// Folded chats: per ticket, remembered on this browser
+const folded = new Set(JSON.parse(store.get('td-folded') || '[]'));
+function setFolded(id, fold) {
+  if (fold) folded.add(id); else folded.delete(id);
+  store.set('td-folded', JSON.stringify([...folded]));
+  const el = els.get(id), t = tickets.get(id);
+  if (el && t) drawThread(el, t);
+  if (sheetId === id) drawSheet();
+}
 function drawThread(el, t) {
-  el.querySelector('.thread').replaceChildren(...t.comments.map(c => {
+  const thread = el.querySelector('.thread');
+  const notes = t.comments.map(c => {
     const note = mk('div', `note ${c.author}`);
     const by = c.author === 'owner' ? 'YOU' : 'AGENT';
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
     note.append(mk('div', 'note-meta', `${by} ${fmtTime(c.createdAt)}${status}`));
     for (const line of c.text.split('\n')) note.append(autoDir(mk('div', 'note-text', line)));
     return note;
-  }));
+  });
+  const fold = folded.has(t.id);
+  thread.classList.toggle('folded', fold);
+  if (!notes.length) { thread.replaceChildren(); return; }
+  const toggle = mk('button', 'fold-toggle', fold ? `Show chat (${notes.length})` : 'Hide chat');
+  toggle.type = 'button';
+  toggle.dataset.fold = t.id;
+  thread.replaceChildren(toggle, ...notes);
 }
+// Delegated, so it also works in the phone's copy of a ticket
+document.addEventListener('click', e => {
+  const b = e.target.closest('.fold-toggle');
+  if (!b) return;
+  e.stopPropagation();
+  const id = Number(b.dataset.fold);
+  setFolded(id, !folded.has(id));
+}, true);
 function toggleComposer(el, focus) {
   const form = el.querySelector('.composer');
   if (!form.hidden && focus) { form.querySelector('textarea').focus(); return; }
@@ -1088,6 +1146,75 @@ $('#sheet-form').addEventListener('submit', async e => {
   } catch { $('#sheet-send').disabled = false; }
 });
 
+// ── A ticket you open for an agent ───────────────────────────────────
+async function openNewTicket() {
+  const names = await api('GET', '/api/senders').catch(() => []);
+  $('#new-senders').replaceChildren(...names.map(n => { const o = mk('option'); o.value = n; return o; }));
+  if (!$('#new-to').value) $('#new-to').value = store.get('td-last-to') || names[0] || '';
+  $('#new-ticket').showModal();
+  ($('#new-to').value ? $('#new-ticket-title') : $('#new-to')).focus();
+}
+function closeNewTicket() { $('#new-ticket').close(); }
+$('#new-btn').addEventListener('click', openNewTicket);
+$('#new-close').addEventListener('click', closeNewTicket);
+$('#new-cancel').addEventListener('click', closeNewTicket);
+$('#new-text').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#new-form').requestSubmit(); }
+});
+$('#new-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const to = $('#new-to').value.trim(), title = $('#new-ticket-title').value.trim(), text = $('#new-text').value.trim();
+  if (!to || !title || !text) return;
+  $('#new-send').disabled = true;
+  try {
+    const t = await send('POST', '/api/tickets/open', { to, title, text, ...freeSpot() });
+    store.set('td-last-to', to);
+    apply(t);
+    markSeen(t.id);
+    $('#new-ticket-title').value = $('#new-text').value = '';
+    closeNewTicket();
+    if (isPhone()) showTab('desk');
+    toast(`Ticket ${number(t.id)} sent to ${to}`);
+  } catch {} finally { $('#new-send').disabled = false; }
+});
+
+// ── The tray's width: drag its edge (desktop) ────────────────────────
+const TRAY_MIN = 260, TRAY_MAX = 900;
+function setTrayWidth(px) {
+  const w = Math.round(Math.min(TRAY_MAX, Math.max(TRAY_MIN, px, 0)));
+  document.documentElement.style.setProperty('--tray', w + 'px');
+  return w;
+}
+{
+  const saved = Number(store.get('td-tray-width'));
+  if (saved) setTrayWidth(saved);
+  const handle = $('#tray-resize');
+  handle.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    const left = $('#tray-col').getBoundingClientRect().left;
+    const moveTo = ev => setTrayWidth(ev.clientX - left);
+    const done = ev => {
+      handle.classList.remove('dragging');
+      store.set('td-tray-width', String(setTrayWidth(ev.clientX - left)));
+      handle.removeEventListener('pointermove', moveTo);
+      handle.removeEventListener('pointerup', done);
+      handle.removeEventListener('pointercancel', done);
+    };
+    handle.addEventListener('pointermove', moveTo);
+    handle.addEventListener('pointerup', done);
+    handle.addEventListener('pointercancel', done);
+  });
+  handle.addEventListener('dblclick', () => { document.documentElement.style.removeProperty('--tray'); store.set('td-tray-width', ''); });
+  handle.addEventListener('keydown', e => {
+    const step = e.key === 'ArrowRight' ? 24 : e.key === 'ArrowLeft' ? -24 : 0;
+    if (!step) return;
+    e.preventDefault();
+    store.set('td-tray-width', String(setTrayWidth($('#tray-col').getBoundingClientRect().width + step)));
+  });
+}
+
 // ── Live updates: a WebSocket, with a slow poll underneath ───────────
 const POLL_MS = 10000;          // the safety net under the socket
 const SILENT_LIMIT_MS = 25000;  // the server pings every 10 s; this long without a word means dead
@@ -1101,7 +1228,7 @@ function reconcile(list, missed) {
   const toPrint = new Set(fresh.slice(-MAX_ANIMATED_CATCH_UP).map(t => t.id));
   for (const t of list) {
     const old = tickets.get(t.id);
-    if (toPrint.has(t.id)) { announce(null, t); queuePrint(t); }
+    if (toPrint.has(t.id) && t.kind !== 'OWNER') { announce(null, t); queuePrint(t); }
     else if (!old || JSON.stringify(old) !== JSON.stringify(t)) apply(t);
     markSeen(t.id);
   }
@@ -1140,6 +1267,7 @@ function connect() {
     if (!hasLoaded) return; // the sync is about to bring it
     if (m.type === 'delete') { forget(m.id); return; }
     const old = tickets.get(m.ticket.id);
+    if (m.type === 'new' && !old && m.ticket.kind === 'OWNER') { apply(m.ticket); markSeen(m.ticket.id); return; } // your own: no print, no notice
     if (m.type === 'new' && !old) { announce(null, m.ticket); queuePrint(m.ticket); return; }
     if (old) announce(old, m.ticket);
     apply(m.ticket);

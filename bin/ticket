@@ -19,6 +19,7 @@ USAGE = """usage:
   ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
   ticket reply ID "text"                                 answer on the ticket; marks its comments handled
   ticket ack ID                                          mark its comments handled with no reply
+  ticket status [ID ...] [--from NAME]                   where tickets are now: tray, desk or trash
 
 --from on inbox: only tickets printed with that --from name.
 --wait: block until a comment arrives, print it and exit."""
@@ -96,12 +97,19 @@ def local_time(iso):
     return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
+TRASH_NOTE = ("NOTE: ticket #{number} is in the trash. The owner won't see a reply there:"
+              " answer him, or tell him a later result, with a new ticket.")
+
+
 def show_ticket(ticket):
     number = ticket["id"]
     pending = [c for c in ticket["comments"] if c["author"] == "owner" and not c["handled"]]
     bar = "=" * 72
     print(bar)
-    print(f"THE OWNER COMMENTED ON TICKET #{number} ({len(pending)} new)")
+    if ticket["kind"] == "OWNER" and len(pending) == len(ticket["comments"]):
+        print(f"THE OWNER OPENED TICKET #{number} FOR YOU: a new request")
+    else:
+        print(f"THE OWNER COMMENTED ON TICKET #{number} ({len(pending)} new)")
     print(bar)
     for comment in pending:
         print(f"WRITTEN BY THE OWNER, {local_time(comment['createdAt'])}:")
@@ -122,6 +130,8 @@ def show_ticket(ticket):
             who = "OWNER" if comment["author"] == "owner" else "AGENT"
             print(f"[{who} {local_time(comment['createdAt'])}] " + comment["text"].replace("\n", "\n    "))
     print()
+    if ticket["state"] == "trash":
+        print(TRASH_NOTE.format(number=number))
     print(f'Answer: ticket reply {number} "text"   Or with no reply: ticket ack {number}')
     print()
 
@@ -162,8 +172,21 @@ def cmd_reply(args):
     if len(args) != 2:
         fail(f'reply needs an ID and one quoted text\n{USAGE}', 2)
     number = ticket_id(args[0])
-    call("POST", f"/api/tickets/{number}/reply", {"text": args[1]})
+    ticket = call("POST", f"/api/tickets/{number}/reply", {"text": args[1]})
     print(f"Replied on ticket #{number}.")
+    if ticket["state"] == "trash":
+        print(TRASH_NOTE.format(number=number))
+
+
+def cmd_status(args):
+    sender = take_option(args, "--from")
+    numbers = {ticket_id(a) for a in only_positional(args)}
+    tickets = [t for t in call("GET", "/api/tickets")
+               if (not numbers or t["id"] in numbers) and (sender is None or t["from"] == sender)]
+    for missing in sorted(numbers - {t["id"] for t in tickets}):
+        print(f"#{missing}  deleted or not found")
+    for t in sorted(tickets, key=lambda t: t["id"]):
+        print(f"#{t['id']}  {t['state']:<5}  [{t['kind']}] {t['title']}")
 
 
 def cmd_ack(args):
@@ -175,7 +198,7 @@ def cmd_ack(args):
     print(f"Comments on ticket #{number} marked handled.")
 
 
-COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack}
+COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "status": cmd_status}
 
 
 def main():
