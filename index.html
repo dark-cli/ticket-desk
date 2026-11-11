@@ -348,6 +348,10 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
       <button type="button" data-sound="crumple">Crumple</button>
       <button type="button" data-sound="drop">Into the bin</button>
     </div>
+    <div id="account" hidden>
+      <p id="account-who"></p>
+      <div class="settings-row"><button id="sign-out" type="button" class="danger">Sign out</button></div>
+    </div>
   </div>
 </dialog>
 
@@ -1354,6 +1358,18 @@ function reconnectNow() {
   if (socket && socket.readyState <= WebSocket.OPEN) return;
   backoff = 500;
   connect();
+}
+// Through desk.kaleem.dev (Cloudflare Access): who is signed in, and Sign out of both the desk and Cloudflare's login
+const ACCESS_TEAM = 'ali-musa-omran-cloudflare';
+if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  $('#account').hidden = false;
+  const drawWho = () => { const me = people.get(myId); $('#account-who').textContent = me ? `Signed in as ${me.name}.` : 'Signed in.'; };
+  $('#settings-btn').addEventListener('click', drawWho);
+  $('#sign-out').addEventListener('click', async () => {
+    // The desk's own session first (a no-cors call: only the cookie matters), then the team's login page signs out the rest
+    try { await fetch('/cdn-cgi/access/logout', { mode: 'no-cors', credentials: 'include' }); } catch {}
+    location.href = `https://${ACCESS_TEAM}.cloudflareaccess.com/cdn-cgi/access/logout`;
+  });
 }
 loadPeople();
 connect();
