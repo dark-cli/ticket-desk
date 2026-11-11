@@ -1270,6 +1270,8 @@ function setLive(live, why) {
   $('#conn').textContent = live ? 'LIVE' : 'OFFLINE';
   $('#dot').title = live ? 'Connected: tickets arrive as they print' : why;
 }
+const PAGE_VERSION = '__PAGE_VERSION__';
+const writing = () => [...document.querySelectorAll('textarea, #new-ticket-title')].some(f => f.value.trim()) || $('#new-ticket').open;
 function connect() {
   clearTimeout(retry);
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -1286,7 +1288,11 @@ function connect() {
     lastHeard = Date.now();
     const m = JSON.parse(e.data);
     if (m.type === 'ping') return;
-    if (m.type === 'sync') { reconcile(m.tickets, m.missed); return; }
+    if (m.type === 'sync') {
+      // The desk restarted with a new page: take it, unless you are writing something
+      if (m.version && m.version !== PAGE_VERSION && PAGE_VERSION !== '__PAGE_' + 'VERSION__' && !writing()) { location.reload(); return; }
+      reconcile(m.tickets, m.missed); return;
+    }
     if (!hasLoaded) return; // the sync is about to bring it
     if (m.type === 'delete') { forget(m.id); return; }
     const old = tickets.get(m.ticket.id);

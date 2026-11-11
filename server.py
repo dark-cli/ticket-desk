@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ticket Desk: a virtual receipt printer. aiohttp (HTTP and WebSocket on one port), 127.0.0.1 only."""
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -252,6 +253,7 @@ class Hub:
 desk = None
 hub = None
 page = b""  # read once at startup: a page being edited on disk never reaches an open browser
+version = ""  # the page's hash: an open page with another one reloads itself (index.html, PAGE_VERSION)
 
 
 LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
@@ -452,7 +454,7 @@ async def socket(request):
             tickets = desk.all()
             # What this page missed: newer than the last ticket it saw, still waiting in the tray.
             missed = [t["id"] for t in tickets if last is not None and t["id"] > last and t["state"] == "tray"]
-            await ws.send_str(json.dumps({"type": "sync", "tickets": tickets, "missed": missed}, ensure_ascii=False))
+            await ws.send_str(json.dumps({"type": "sync", "tickets": tickets, "missed": missed, "version": version}, ensure_ascii=False))
             log.info("socket hello, last seen #%s, %d missed", last, len(missed))
     finally:
         pinger.cancel()
@@ -572,9 +574,11 @@ def make_app():
 
 
 def main():
-    global desk, page
+    global desk, page, version
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     page = (ROOT / "index.html").read_bytes()
+    version = hashlib.sha256(page + b"".join((ROOT / "vendor" / n).read_bytes() for n in ("marked.min.js", "purify.min.js"))).hexdigest()[:12]
+    page = page.replace(b"__PAGE_VERSION__", version.encode(), 1)
     # Markdown in tickets: marked and DOMPurify (pinned, in vendor/), inlined so the page needs no other source
     vendor = b"".join(b"<script>" + (ROOT / "vendor" / name).read_bytes().replace(b"</script", b"<\\/script") + b"</script>"
                       for name in ("marked.min.js", "purify.min.js"))
