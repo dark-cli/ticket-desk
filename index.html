@@ -129,8 +129,12 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
     conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--saw) 51% repeat-x;
 }
 .ticket { filter: drop-shadow(0 2px 6px rgba(0,0,0,.12)); }
-.head { text-align: center; touch-action: none; }
+.head { text-align: center; }
 .logo { display: block; width: calc(144 * var(--dot)); height: calc(96 * var(--dot)); margin-inline: auto; fill: var(--ink); shape-rendering: crispEdges; }
+.head { position: relative; }
+.head-no { position: absolute; inset-block-start: calc(-24 * var(--dot)); inset-inline-end: 0; font-size: calc(18 * var(--dot)); line-height: 1; color: var(--faded); }
+.ticket .head .avatar.head-avatar { width: calc(96 * var(--dot)); height: calc(96 * var(--dot)); border-radius: 50%; display: grid; font-size: calc(36 * var(--dot)); }
+.printed-name { overflow-wrap: anywhere; }
 .printed-name { margin-top: var(--line-h); font-size: calc(40 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
 .stamp, .rule { text-align: center; white-space: pre; overflow: hidden; }
 .mark { height: calc(56 * var(--dot)); line-height: calc(56 * var(--dot)); font-weight: 800; }
@@ -184,7 +188,7 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .sender .writer { font-weight: 700; color: var(--ink); }
 .composer { margin-top: 12px; display: grid; gap: 6px; }
-.composer textarea, #sheet-form textarea {
+.composer textarea {
   width: 100%; min-height: 64px; resize: vertical; padding: 8px; border-radius: 6px;
   background: #fff; color: var(--ink); border: 1px solid #b9b6ad; font: 13px/1.4 var(--ui);
   user-select: text; -webkit-user-select: text;
@@ -209,53 +213,200 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .settings-body p { margin: 0; color: var(--muted); }
 .settings-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #toast {
-  position: fixed; z-index: 90; inset-block-end: 18px; inset-inline-start: 50%; transform: translateX(-50%);
+  position: fixed; z-index: 90; transform: translateX(-50%);
   background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-size: 13px; max-width: calc(100vw - 32px);
 }
-#toast:empty { display: none; }
 
-/* Phone: tabs, a list, no dragging, actions at the bottom of an open ticket */
-#sheet {
-  width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0;
-  background: var(--bg);
+/* Unread: a new ticket or a reply you haven't looked at */
+.ticket { position: relative; }
+.ticket.unread::after {
+  content: ""; position: absolute; inset-block-start: -4px; inset-inline-end: -4px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--bg); pointer-events: none;
 }
-#sheet[open] { display: flex; flex-direction: column; }
-.sheet-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-#sheet-body { flex: 1; overflow-y: auto; display: flex; justify-content: center; padding: 16px 0 24px; }
-#sheet-form { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--raised); }
-#sheet-form textarea { min-height: 76px; font-size: 16px; } /* 16px: no page zoom when it takes focus */
-.sheet-bar {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--raised);
-}
-.sheet-bar button, #sheet-form button { min-height: 52px; font-size: 16px; border-radius: 12px; }
+.desk-label { padding: 0 8px; font-size: 12px; color: var(--muted); white-space: nowrap; border-inline-end: 1px solid var(--line); }
+.col-label .new, .desk-label .new { color: var(--accent); font-weight: 600; }
+/* Only the phone list and the phone's open ticket use these */
+.stub-top, .stub-meta, .swipe-hint, .ic, .tab-badge, .tab-count { display: none; }
+.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.agent-avatar { background: var(--paper); border: 1px solid var(--ink); }
+.agent-avatar svg { width: 13px; height: 9px; fill: var(--ink); shape-rendering: crispEdges; }
+#toast { margin: 0; border: 0; inset: auto; inset-block-end: 18px; inset-inline-start: 50%; display: none; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+#toast:popover-open, #toast.shown { display: flex; }
+.toast-action { min-height: 32px; padding: 4px 10px; border: 0; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.toast-action:hover { background: transparent; }
 
+/* Phone: a header, a list of ticket stubs, tabs at the bottom; an open ticket is a chat */
 @media (max-width: 700px) {
-  .bar { gap: 6px; padding: 0 10px; }
-  .link span:last-child { display: none; }
-  #tabs { display: flex; gap: 4px; }
-  #tabs button { border-color: transparent; padding: 6px 8px; }
-  #tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); font-weight: 600; }
-  #settings-btn span, #new-btn span, .brand { display: none; }
-  #new-btn { min-width: 40px; font-size: 18px; padding: 2px 10px; }
+  :root { --bar: 56px; --tabbar: 64px; }
+  body { font-size: 15px; padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); overscroll-behavior-y: none; }
+  button { min-height: 44px; font-size: 15px; border-radius: 12px; }
+  .icon-btn { display: inline-grid; place-items: center; width: 44px; min-width: 44px; padding: 0; border-color: transparent; border-radius: 50%; }
+  .ic { display: block; }
+
+  /* Header */
+  .bar {
+    height: calc(var(--bar) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+    gap: 4px; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .brand { font-size: 18px; }
+  .link #conn { font-size: 11px; font-weight: 600; }
+  .link:not(.offline) #conn { display: none; }
+  .link.offline #conn { color: var(--danger); }
+  #new-btn .glyph, #new-btn span, #settings-btn .glyph, #settings-btn span, #sound-btn .label { display: none; }
+  #new-btn, #sound-btn, #settings-btn { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; border-color: transparent; border-radius: 50%; }
+  #sound-btn[hidden] { display: none; }
+  #new-btn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; margin-inline: 4px; }
+  #sound-btn .ic { display: none; }
+  #sound-btn[data-state="on"] .ic-on, #sound-btn[data-state="locked"] .ic-on, #sound-btn[data-state="off"] .ic-off, #sound-btn[data-state="none"] .ic-off { display: block; }
+  #sound-btn[data-state="off"], #sound-btn[data-state="none"] { color: var(--muted); }
+  #sound-btn.attention { background: var(--hint); color: #241a00; }
+  #sound-hint { min-height: 36px; padding: 4px 12px; border-radius: 18px; font-size: 13px; }
+
+  /* Tabs at the bottom, like a phone app */
+  #tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; z-index: 50; inset-inline: 0; inset-block-end: 0;
+    height: calc(var(--tabbar) + env(safe-area-inset-bottom)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: color-mix(in srgb, var(--raised) 94%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line);
+  }
+  #tabs button {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    height: 100%; border: 0; border-radius: 0; font-size: 12px; color: var(--muted); background: transparent;
+  }
+  #tabs button[aria-selected="true"] { color: var(--accent); font-weight: 650; }
+  #tabs button[aria-selected="true"] .ic { stroke-width: 2.2; }
+  .tab-count { display: inline; font-variant-numeric: tabular-nums; }
+  .tab-badge {
+    display: block; position: absolute; inset-block-start: 7px; inset-inline-start: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 9px; background: var(--accent); color: var(--on-accent); font: 700 11px/18px var(--ui); text-align: center; box-shadow: 0 0 0 2px var(--raised);
+  }
+  .tab-badge:empty { display: none; }
+
+  #welcome { margin: 12px 16px 0; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; font-size: 14px; }
+  #welcome span { flex-basis: 100%; }
+  #welcome button { flex: 1 1 100%; }
+  #welcome-later { border-color: transparent; color: var(--muted); }
+
+  /* The lists */
   #main { display: block; height: auto; }
   #tray-col { border: 0; overflow: visible; }
-  .col-label { display: none; }
-  #desk { overflow: visible; touch-action: auto; cursor: default; background: none; }
-  #plane { position: static; transform: none !important; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 12px 0 80px; }
-  #plane .ticket { position: static !important; }
-  #desk-empty { position: static; padding: 28px 16px; }
+  .col-label, .desk-label { display: none; }
+  #desk { overflow: visible; touch-action: auto; cursor: default; background: none !important; }
+  #plane { position: static; transform: none !important; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 24px; }
+  #plane .ticket { position: relative !important; left: auto !important; top: auto !important; z-index: auto !important; }
   #zoom, #bin, .actions, #tray-resize { display: none !important; }
-  #tray { flex-direction: column; flex-wrap: nowrap; align-items: center; }
-  #tray .ticket { max-width: none; }
-  .ticket, #plane .ticket, #tray .ticket { cursor: pointer; }
+  #tray { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; padding: 12px 16px 24px; }
+  .empty, #desk-empty { position: static; display: grid; justify-items: center; gap: 10px; padding: 72px 24px; font-size: 15px; line-height: 1.5; }
+  .empty::before, #desk-empty::before {
+    content: ""; width: 72px; height: 48px; background: var(--muted); opacity: .45;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 96'%3E%3Cpath d='M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 96'%3E%3Cpath d='M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  #desk-empty[hidden], .empty[hidden] { display: none; }
+
+  /* A ticket in a list: a short stub of the same receipt — kind and time, title, three lines, number, sender, chat */
+  #tray .ticket, #plane .ticket { width: 100%; max-width: 560px; margin-inline: auto; cursor: pointer; touch-action: pan-y; }
+  #tray .ticket .paper, #plane .ticket .paper { --saw: 10px; padding: 18px 18px 16px; font: 14px/1.5 var(--mono); transition: none; }
+  #tray .ticket :is(.head, .closing, .sender, .thread, .composer),
+  #plane .ticket :is(.head, .closing, .sender, .thread, .composer) { display: none; }
+  #tray .stub-top, #plane .stub-top { display: flex; align-items: center; gap: 8px; font: 700 12px/20px var(--mono); letter-spacing: .08em; color: var(--ink); }
+  .stub-mark { padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 3px; }
+  .kind-URGENT .stub-mark { background: var(--ink); color: var(--paper); }
+  .stub-time { margin-inline-start: auto; font-weight: 400; letter-spacing: 0; color: var(--faded); }
+  .unread .stub-time::before { content: "● "; color: var(--accent); }
+  #tray .ticket.unread::after, #plane .ticket.unread::after { display: none; }
+  #tray .ticket .title, #plane .ticket .title { margin-top: 10px; font-size: 15px; line-height: 1.4; max-width: none; }
+  #tray .ticket .body, #plane .ticket .body {
+    margin-top: 6px; max-width: none; max-height: calc(3 * 1.5em); overflow: hidden; font-size: 13px; color: #3b3a35;
+    -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent);
+  }
+  #tray .ticket .body .md *, #plane .ticket .body .md * { margin: 0; }
+  #tray .stub-meta, #plane .stub-meta {
+    display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px;
+    border-top: 1.5px dashed #c9c5bb; font: 12px/1.4 var(--mono); color: var(--faded);
+  }
+  .stub-meta > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stub-chat { white-space: nowrap; }
+  .stub-chat.replied { color: var(--ink); font-weight: 700; }
+  /* Swipe a stub: right keeps it on the desk, left trashes it */
+  .swipe-hint {
+    position: absolute; inset: 2px 0; z-index: -1; border-radius: 10px; align-items: center; padding: 0 22px;
+    font: 650 15px/1 var(--ui); color: #fff; opacity: 0;
+  }
+  .ticket.swiping .swipe-hint { display: flex; }
+  .swipe-hint[data-side="keep"] { background: var(--live); justify-content: flex-start; }
+  .swipe-hint[data-side="trash"] { background: var(--danger); justify-content: flex-end; }
+
+  /* Trash: cards with big buttons */
   #trash-panel { position: static; display: none; width: auto; box-shadow: none; border: 0; background: none; }
   #trash-panel .panel-head { display: none; }
-  #trash-list .row-actions button { min-height: 44px; flex: 1; font-size: 15px; }
+  #trash-list { display: grid; gap: 12px; padding: 12px 16px 24px; }
+  #trash-list li { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); }
+  .row-title { font-size: 15px; }
+  .row-meta { font-family: var(--mono); font-size: 12px; margin: 4px 0 12px; }
+  #trash-list .row-actions button { flex: 1; }
   body[data-tab="tray"] #desk, body[data-tab="tray"] #trash-panel,
   body[data-tab="desk"] #tray-col, body[data-tab="desk"] #trash-panel,
   body[data-tab="trash"] #tray-col, body[data-tab="trash"] #desk { display: none; }
   body[data-tab="trash"] #trash-panel { display: flex; }
+
+  /* Windows become sheets from the bottom */
+  dialog {
+    width: 100%; max-width: 100%; margin: auto 0 0; border: 0; border-radius: 18px 18px 0 0;
+    max-height: calc(var(--vvh, 100dvh) - 24px); overflow-y: auto; overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  dialog .panel-head { position: sticky; top: 0; z-index: 1; background: var(--raised); padding: 6px 8px 6px 18px; }
+  dialog .panel-head h2 { font-size: 17px; }
+  #new-form { padding: 16px 18px 18px; gap: 14px; }
+  #new-form label { font-size: 13px; }
+  #new-form input, #new-form textarea { font-size: 16px; padding: 11px 12px; border-radius: 10px; } /* 16px: no zoom on focus */
+  #new-form .row-actions button { flex: 1; min-height: 48px; }
+  .settings-body { padding: 16px 18px 20px; font-size: 14px; }
+
+  /* Tapped: the stub unfolds into the whole receipt, its chat and a text box, in place */
+  :is(#tray, #plane) .ticket.expanded { --dot: calc((min(100vw, 592px) - 32px) / 640); cursor: default; }
+  :is(#tray, #plane) .ticket.expanded .paper { padding: calc(44 * var(--dot)) 18px 28px; font-size: 13.5px; --line-h: 21px; }
+  :is(#tray, #plane) .ticket.expanded :is(.head, .closing, .sender) { display: block; }
+  :is(#tray, #plane) .ticket.expanded .thread { display: grid; gap: 14px; padding-top: 14px; }
+  :is(#tray, #plane) .ticket.expanded .thread:empty { display: none; }
+  :is(#tray, #plane) .ticket.expanded :is(.stub-top, .stub-meta) { display: none; }
+  :is(#tray, #plane) .ticket.expanded .title { margin-top: var(--line-h); font-size: inherit; }
+  :is(#tray, #plane) .ticket.expanded .body { max-height: none; overflow: visible; -webkit-mask: none; mask: none; font-size: inherit; color: inherit; margin-top: var(--line-h); }
+  :is(#tray, #plane) .ticket.expanded .body .md p, :is(#tray, #plane) .ticket.expanded .body .md :is(ul, ol, pre, blockquote, table) { margin: 0 0 10px; }
+  :is(#tray, #plane) .ticket.expanded .rule { font-size: calc((min(100vw, 592px) - 68px) / 42 / .62); } /* the 42 signs fit the width */
+  :is(#tray, #plane) .ticket.expanded.unread .stub-time::before { content: none; }
+  .ticket .head { cursor: pointer; }
+  #tray .ticket, #plane .ticket { -webkit-touch-callout: none; }
+  .ticket.expanded .note-meta { font-size: 11px; display: flex; align-items: center; gap: 6px; }
+  .ticket.expanded .avatar { width: 24px; height: 24px; font-size: 10px; }
+  .ticket.expanded .agent-avatar svg { width: 16px; height: 11px; }
+  .ticket.expanded .note.agent { padding-inline-start: 11px; }
+  .ticket.expanded .note-text { margin-top: 4px; }
+  .ticket.expanded .fold-toggle { min-height: 36px; padding: 4px 14px; font-size: 12px; }
+  :is(#tray, #plane) .ticket.expanded .composer { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; scroll-margin-bottom: 16px; }
+  .ticket.expanded .composer textarea {
+    flex: 1; min-height: 44px; max-height: 160px; resize: none; padding: 10px 12px; border-radius: 10px; font: 16px/1.4 var(--ui); /* 16px: no zoom on focus */
+  }
+  .ticket.expanded .composer button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 650; }
+  .ticket.expanded .composer button:disabled { opacity: .35; }
+  .composer .more { display: none; }
+
+  /* Long press: the ticket's menu, from the bottom */
+  #menu { padding: 0 0 calc(8px + env(safe-area-inset-bottom)); }
+  .menu-head { display: grid; gap: 2px; padding: 8px 20px 12px; border-bottom: 1px solid var(--line); text-align: center; }
+  .menu-grip { justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin-bottom: 8px; }
+  #menu-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #menu-sub { font: 12px/1.4 var(--mono); color: var(--muted); }
+  #menu-items { display: grid; padding: 6px 0; }
+  #menu-items button, #menu-cancel { width: 100%; min-height: 52px; border: 0; border-radius: 0; text-align: start; padding: 0 20px; font-size: 16px; }
+  #menu-cancel { width: calc(100% - 24px); margin: 4px 12px 0; border-radius: 12px; text-align: center; background: var(--panel); font-weight: 600; }
+
+  #toast[popover], #toast { inset-block-end: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)); border-radius: 12px; padding: 6px 6px 6px 16px; font-size: 14px; min-height: 44px; }
+  #toast .toast-action { min-height: 36px; }
+}
+@media (min-width: 701px) {
+  .head { touch-action: none; } /* drag a ticket by its head on a touch screen; phones scroll instead */
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -264,17 +415,26 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 <header class="bar">
   <span class="brand">Ticket Desk</span>
   <span class="link" role="status" aria-live="polite"><span id="dot" title="Connecting"></span><span id="conn">CONNECTING</span></span>
-  <nav id="tabs" role="tablist" aria-label="Views">
-    <button type="button" role="tab" id="tab-tray" data-tab="tray" aria-selected="true">Tray</button>
-    <button type="button" role="tab" id="tab-desk" data-tab="desk" aria-selected="false">Desk</button>
-    <button type="button" role="tab" id="tab-trash" data-tab="trash" aria-selected="false">Trash</button>
-  </nav>
   <span class="spacer"></span>
-  <button id="new-btn" type="button" class="primary" aria-label="New ticket">+<span> New ticket</span></button>
+  <button id="new-btn" type="button" class="primary" aria-label="New ticket"><span class="glyph">+</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span> New ticket</span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
-  <button id="sound-btn" type="button"></button>
-  <button id="settings-btn" type="button" aria-label="Settings">⚙<span> Settings</span></button>
+  <button id="sound-btn" type="button"><svg class="ic ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5l5 5M22 9.5l-5 5"/></svg><span class="label"></span></button>
+  <button id="settings-btn" type="button" aria-label="Settings"><span class="glyph">⚙</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span> Settings</span></button>
 </header>
+<nav id="tabs" role="tablist" aria-label="Views">
+  <button type="button" role="tab" id="tab-tray" data-tab="tray" aria-selected="true">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h5l1.5 2.5h5L16 13h5M5.5 5h13L21 13v6H3v-6z"/></svg>
+    <span>Tray <span class="tab-count" id="count-tray"></span></span><span class="tab-badge" id="badge-tray"></span>
+  </button>
+  <button type="button" role="tab" id="tab-desk" data-tab="desk" aria-selected="false">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg>
+    <span>Desk <span class="tab-count" id="count-desk"></span></span><span class="tab-badge" id="badge-desk"></span>
+  </button>
+  <button type="button" role="tab" id="tab-trash" data-tab="trash" aria-selected="false">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+    <span>Trash <span class="tab-count" id="count-trash"></span></span>
+  </button>
+</nav>
 <section id="welcome" hidden aria-label="Sound and notifications">
   <span>Browsers need one click before a page can play sounds or show notifications.</span>
   <button id="welcome-btn" type="button" class="primary">Allow sound and notifications</button>
@@ -291,6 +451,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     <div id="plane"></div>
     <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
     <div id="zoom" aria-label="Zoom">
+      <span class="desk-label" id="desk-label">Desk</span>
       <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
       <button type="button" id="zoom-level" title="Reset zoom">100%</button>
       <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
@@ -312,18 +473,10 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   <p class="empty" id="trash-empty">The trash is empty.</p>
 </section>
 
-<dialog id="sheet" aria-label="Ticket">
-  <div class="sheet-top"><strong id="sheet-title"></strong><button id="sheet-close" type="button">Close</button></div>
-  <div id="sheet-body"></div>
-  <form id="sheet-form" hidden>
-    <textarea id="sheet-text" dir="auto" aria-label="Comment for the agent" placeholder="Write to the agent…" enterkeyhint="send"></textarea>
-    <button type="submit" class="primary" id="sheet-send" disabled>Send comment</button>
-  </form>
-  <div class="sheet-bar">
-    <button type="button" id="sheet-keep" class="primary">Keep</button>
-    <button type="button" id="sheet-trash" class="danger">Trash</button>
-    <button type="button" id="sheet-comment">Comment</button>
-  </div>
+<dialog id="menu" aria-labelledby="menu-title">
+  <div class="menu-head"><span class="menu-grip" aria-hidden="true"></span><strong id="menu-title" dir="auto"></strong><span id="menu-sub"></span></div>
+  <div id="menu-items"></div>
+  <button type="button" id="menu-cancel">Cancel</button>
 </dialog>
 
 <dialog id="new-ticket" aria-labelledby="new-title">
@@ -356,7 +509,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 </dialog>
 
 <div id="drag-layer"></div>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" role="status" aria-live="polite" popover="manual"><span class="toast-text"></span><button type="button" class="toast-action" hidden></button></div>
 
 <!--VENDOR-->
 <script>
@@ -393,11 +546,27 @@ function send(method, path, body) {
   });
 }
 let toastTimer;
-function toast(text) {
-  $('#toast').textContent = text;
+const canPopover = typeof HTMLElement.prototype.showPopover === 'function';
+if (!canPopover) $('#toast').removeAttribute('popover');
+function hideToast() {
+  const box = $('#toast');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 4000);
+  if (canPopover) { try { box.hidePopover(); } catch {} } else box.classList.remove('shown');
 }
+// A short notice; with `action` ({ label, run }) it carries one button, like Undo.
+// A popover sits in the top layer, so it shows over an open window too.
+function toast(text, action) {
+  const box = $('#toast'), b = box.querySelector('.toast-action');
+  box.querySelector('.toast-text').textContent = text;
+  b.hidden = !action;
+  b.onclick = action ? () => { hideToast(); action.run(); } : null;
+  if (action) b.textContent = action.label;
+  if (canPopover) { try { box.hidePopover(); box.showPopover(); } catch {} } else box.classList.add('shown');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, action ? 6000 : 4000);
+}
+const coarse = matchMedia('(pointer: coarse)');
+const tapWord = () => coarse.matches ? 'Tap' : 'Click';
 
 // ── Sound: all synthesized here, no audio files ──────────────────────
 let audio = null;
@@ -577,14 +746,19 @@ const canNotify = 'Notification' in window;
 function soundLabel() {
   if (!audio) return 'No sound here';
   if (!soundOn) return 'Sound: off';
-  return audio.state === 'running' ? 'Sound: on' : 'Click to enable sound';
+  return audio.state === 'running' ? 'Sound: on' : `${tapWord()} to enable sound`;
 }
 function drawControls() {
+  const locked = !!audio && soundOn && audio.state !== 'running';
   for (const b of [$('#sound-btn'), $('#sound-toggle')]) {
-    b.textContent = soundLabel();
     b.disabled = !audio;
-    b.classList.toggle('attention', !!audio && soundOn && audio.state !== 'running');
+    b.classList.toggle('attention', locked);
   }
+  $('#sound-toggle').textContent = soundLabel();
+  $('#sound-btn .label').textContent = soundLabel();
+  $('#sound-btn').setAttribute('aria-label', soundLabel());
+  $('#sound-btn').dataset.state = !audio ? 'none' : !soundOn ? 'off' : locked ? 'locked' : 'on';
+  $('#sound-hint').textContent = isPhone() ? `${tapWord()} for sound` : `${tapWord()} to enable sound`;
   $('#sound-hint').hidden = !(pendingSound && soundOn && audio && audio.state !== 'running');
   if ($('#sound-hint').hidden === false) $('#sound-btn').hidden = true; else $('#sound-btn').hidden = false;
   const n = $('#notify-btn');
@@ -649,7 +823,13 @@ function showTab(name) {
   store.set('td-tab', name);
   if (name === 'trash') drawTrash();
 }
-$('#tabs').addEventListener('click', e => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); });
+$('#tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  if (document.body.dataset.tab === b.dataset.tab) { scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }); return; } // tap the open tab: back to the top
+  showTab(b.dataset.tab);
+  scrollTo(0, 0);
+});
 showTab(['tray', 'desk', 'trash'].includes(store.get('td-tab')) ? store.get('td-tab') : 'tray');
 
 // ── Building a ticket ────────────────────────────────────────────────
@@ -676,6 +856,12 @@ function mascot() {
   return svg;
 }
 const fmtTime = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+function fmtShort(iso) {
+  // Today: 08:32. Before: Tue 10 Nov
+  const d = new Date(iso);
+  if (d.toDateString() === new Date().toDateString()) return fmtTime(iso);
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+}
 const number = id => '#' + String(id).padStart(4, '0');
 function mk(tag, cls, text) {
   const e = document.createElement(tag);
@@ -703,11 +889,15 @@ function build(t) {
   el.dataset.id = t.id;
   el.setAttribute('aria-label', `${t.kind} ticket ${number(t.id)}: ${t.title}`);
   const paper = mk('div', 'paper');
+  // The phone list's short stub of this receipt: kind and time on top, number, sender and chat at the foot
+  const stubTop = mk('div', 'stub-top');
+  stubTop.append(mk('span', 'stub-mark', t.kind === 'OWNER' ? 'TO AGENT' : t.kind), mk('span', 'stub-time', fmtShort(t.createdAt)));
+  paper.append(stubTop);
   // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
   const head = mk('header', 'head');
   const mark = mk('div', 'mark');
   mark.append(mk('span', '', MARKS[t.kind]));
-  head.append(mascot(), mk('div', 'printed-name', 'CLAUDE'), mk('div', 'stamp', fmtStamp(t.createdAt)), mk('div', 'rule', PRINTER_RULE), mark);
+  head.append(mk('div', 'head-no', number(t.id)), mascot(), mk('div', 'printed-name', 'CLAUDE'), mk('div', 'stamp', fmtStamp(t.createdAt)), mk('div', 'rule', PRINTER_RULE), mark);
   paper.append(head, autoDir(mk('h2', 'title', t.title)));
   if (t.lines.length) {
     const body = mk('div', 'body');
@@ -718,20 +908,26 @@ function build(t) {
   // Not on the real ticket, but the desk needs them: the id agents reply to, and who sent it.
   paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? (t.kind === 'OWNER' ? '  to: ' : '  from: ') + t.from : ''))));
   paper.append(mk('div', 'thread'));
+  const stubMeta = mk('div', 'stub-meta');
+  stubMeta.append(autoDir(mk('span', '', number(t.id) + (t.from ? (t.kind === 'OWNER' ? ' → ' : ' · ') + t.from : ''))), mk('span', 'stub-chat'));
+  paper.append(stubMeta);
 
   const form = mk('form', 'composer');
   form.hidden = true;
   const area = autoDir(mk('textarea'));
   area.setAttribute('aria-label', `Comment on ticket ${number(t.id)}`);
   area.placeholder = 'Write to the agent…';
-  const sendBtn = mk('button', '', 'Send comment');
+  area.enterKeyHint = 'send';
+  const sendBtn = mk('button', '', 'Send');
+  sendBtn.append(mk('span', 'more', ' comment'));
+  sendBtn.setAttribute('aria-label', 'Send comment');
   sendBtn.type = 'submit';
   sendBtn.disabled = true;
-  area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim(); });
+  area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim(); fitArea(area); });
   area.addEventListener('keydown', e => {
     // Like the Claude CLI: Enter sends, Shift+Enter is a new line (not while a keyboard is still composing a letter)
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
-    if (e.key === 'Escape') { closeComposer(el); e.stopPropagation(); }
+    if (e.key === 'Escape') { if (isPhone()) collapse(t.id); else closeComposer(el); e.stopPropagation(); }
   });
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -741,7 +937,8 @@ function build(t) {
     try {
       apply(await send('POST', `/api/tickets/${t.id}/comments`, { text }));
       area.value = '';
-      closeComposer(el);
+      if (isPhone()) { fitArea(area); form.scrollIntoView({ block: 'nearest' }); } // the chat goes on: the box stays, the keyboard too
+      else closeComposer(el);
     } catch { sendBtn.disabled = false; }
   });
   form.append(area, sendBtn);
@@ -751,9 +948,18 @@ function build(t) {
   const keep = button('Keep on desk', () => keepOnDesk(t.id));
   keep.classList.add('keep');
   actions.append(keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
-  el.append(paper, actions);
-  el.addEventListener('pointerdown', e => beginDrag(e, el));
-  el.addEventListener('click', e => { if (isPhone() && !e.target.closest('button, textarea, a')) openSheet(t.id); });
+  el.append(mk('div', 'swipe-hint'), paper, actions);
+  el.addEventListener('pointerdown', e => {
+    if (!isPhone()) markRead(t.id);
+    beginDrag(e, el);
+    if (!el.classList.contains('expanded')) beginSwipe(e, el);
+    beginLongPress(e, el, () => ticketMenu(t.id));
+  });
+  el.addEventListener('focusin', () => { if (!isPhone()) markRead(t.id); });
+  el.addEventListener('click', e => {
+    if (!isPhone() || e.target.closest('button, textarea, a') || Date.now() - swipedAt < 500 || Date.now() - pressedAt < 700) return;
+    tapTicket(e, el);
+  });
   drawThread(el, t);
   drawOpener(el, t);
   els.set(t.id, el);
@@ -766,7 +972,36 @@ function setFolded(id, fold) {
   store.set('td-folded', JSON.stringify([...folded]));
   const el = els.get(id), t = tickets.get(id);
   if (el && t) drawThread(el, t);
-  if (sheetId === id) drawSheet();
+}
+// Read: per ticket, how many agent replies you have looked at (this browser only). A ticket
+// with no entry is new. A first visit starts with everything read.
+const agentReplies = t => t.comments.filter(c => c.author === 'agent').length;
+let readSeen = null;
+try { readSeen = JSON.parse(store.get('td-read')); } catch {}
+const readStarted = !!readSeen && typeof readSeen === 'object';
+if (!readStarted) readSeen = {};
+const saveRead = () => store.set('td-read', JSON.stringify(readSeen));
+function isUnread(t) {
+  if (t.state === 'trash' || t.kind === 'OWNER' && !agentReplies(t)) return false;
+  const seen = readSeen[t.id];
+  return seen === undefined || agentReplies(t) > seen;
+}
+let readReady = readStarted;
+function startRead(list) {
+  // Called with the whole desk: the first time, everything there now counts as read; later, forget gone tickets
+  const present = new Set(list.map(t => String(t.id)));
+  if (!readReady) { for (const t of list) readSeen[t.id] = agentReplies(t); readReady = true; }
+  for (const id of Object.keys(readSeen)) if (!present.has(id)) delete readSeen[id];
+  saveRead();
+}
+function markRead(id) {
+  const t = tickets.get(id);
+  if (!t || !isUnread(t)) return;
+  readSeen[id] = agentReplies(t);
+  saveRead();
+  const el = els.get(id);
+  if (el) el.classList.remove('unread');
+  drawCounts();
 }
 // People (data/people.json on the server): names and avatars for who wrote a comment or opened a ticket
 let people = new Map(), myId = null;
@@ -776,7 +1011,6 @@ async function loadPeople() {
     people = new Map(answer.people.map(p => [p.id, p]));
     myId = answer.me;
     for (const [id, el] of els) { const t = tickets.get(id); if (t) { drawThread(el, t); drawOpener(el, t); } }
-    if (sheetId) drawSheet();
   } catch {}
 }
 function avatar(person) {
@@ -794,19 +1028,45 @@ function writer(who) {
 }
 function drawOpener(el, t) {
   if (t.kind !== 'OWNER') return;
+  // A ticket a person opened carries that person at its head: their picture for the mascot, their name for CLAUDE
+  const person = (t.openedBy?.person && people.get(t.openedBy.person)) || (!t.openedBy?.person && [...people.values()].find(p => p.owner)) || null;
+  const pic = avatar(person);
+  pic.classList.add('logo', 'head-avatar');
+  el.querySelector('.head .logo').replaceWith(pic);
+  el.querySelector('.printed-name').textContent = (t.openedBy?.name || person?.name || 'You').toUpperCase();
   el.querySelector('.sender').replaceChildren(writer(t.openedBy), autoDir(mk('span', '', `  ${number(t.id)}  to: ${t.from}`)));
   // Opened by whoever is looking: FROM YOU; by someone else: FROM their first name
   const by = t.openedBy?.person, name = t.openedBy?.name;
   el.querySelector('.mark span').textContent = !by || by === myId || !name ? MARKS.OWNER : `> FROM ${name.split(' ')[0].toUpperCase()} <`;
 }
+function agentWriter(name) {
+  // An agent: the printer's mascot as its picture, and the name it prints with
+  const box = mk('span', 'avatar agent-avatar');
+  box.append(mascot());
+  box.firstChild.removeAttribute('class');
+  const line = mk('span', 'writer');
+  line.append(box, autoDir(mk('span', '', name || 'Agent')));
+  return line;
+}
+function drawStub(el, t) {
+  const n = t.comments.length, last = t.comments[n - 1];
+  const chat = el.querySelector('.stub-chat');
+  chat.className = 'stub-chat';
+  if (!n) { chat.textContent = ''; }
+  else if (last.author === 'agent') { chat.textContent = `${n} · agent replied`; chat.classList.add('replied'); }
+  else if (!last.handled) chat.textContent = `${n} · waiting`;
+  else chat.textContent = `${n} ${n === 1 ? 'comment' : 'comments'}`;
+  el.classList.toggle('unread', isUnread(t));
+}
 function drawThread(el, t) {
+  drawStub(el, t);
   const thread = el.querySelector('.thread');
   const notes = t.comments.map(c => {
     const note = mk('div', `note ${c.author}`);
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
     const meta = mk('div', 'note-meta');
     if (c.author === 'owner') meta.append(writer(c), ` ${fmtTime(c.createdAt)}${status}`);
-    else meta.textContent = `AGENT ${fmtTime(c.createdAt)}`;
+    else meta.append(agentWriter(t.from), ` ${fmtTime(c.createdAt)}`);
     note.append(meta);
     note.append(md(c.text, 'note-text'));
     return note;
@@ -840,6 +1100,7 @@ function closeComposer(el) {
   el.classList.remove('open');
 }
 function closeOthers(except) {
+  if (isPhone()) return; // a phone's unfolded ticket folds by a tap on it
   for (const el of els.values()) {
     if (el === except || !el.classList.contains('open')) continue;
     if (!el.querySelector('textarea').value.trim()) closeComposer(el);
@@ -881,10 +1142,28 @@ function drawCounts() {
   const all = [...tickets.values()];
   const inTray = all.filter(t => t.state === 'tray').length;
   const inTrash = all.filter(t => t.state === 'trash').length;
-  document.title = inTray ? `(${inTray}) Ticket Desk` : 'Ticket Desk';
-  $('#tray-label').textContent = inTray ? `Tray · ${inTray} to review` : 'Tray';
-  $('#tab-tray').textContent = inTray ? `Tray ${inTray}` : 'Tray';
-  $('#tab-trash').textContent = inTrash ? `Trash ${inTrash}` : 'Trash';
+  const onDesk = all.filter(t => t.state === 'desk').length;
+  const newIn = state => all.filter(t => t.state === state && isUnread(t)).length;
+  const newTray = newIn('tray'), newDesk = newIn('desk'), unread = newTray + newDesk;
+  document.title = unread ? `(${unread}) Ticket Desk` : 'Ticket Desk';
+  if ('setAppBadge' in navigator) {
+    try { (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {}); } catch {}
+  }
+  // Desktop: the column labels; phone: a count by each tab's name, the new ones on a badge
+  const label = (el, name, count, fresh, what) => {
+    el.replaceChildren(count ? `${name} · ${count} ${what}` : name);
+    if (fresh) el.append(' · ', mk('span', 'new', `${fresh} new`));
+  };
+  label($('#tray-label'), 'Tray', inTray, newTray, 'to review');
+  label($('#desk-label'), 'Desk', onDesk, newDesk, onDesk === 1 ? 'ticket' : 'tickets');
+  $('#count-tray').textContent = inTray || '';
+  $('#count-desk').textContent = onDesk || '';
+  $('#count-trash').textContent = inTrash || '';
+  $('#badge-tray').textContent = newTray || '';
+  $('#badge-desk').textContent = newDesk || '';
+  $('#tab-tray').setAttribute('aria-label', `Tray, ${inTray} tickets` + (newTray ? `, ${newTray} new` : ''));
+  $('#tab-desk').setAttribute('aria-label', `Desk, ${onDesk} tickets` + (newDesk ? `, ${newDesk} new` : ''));
+  $('#tab-trash').setAttribute('aria-label', `Trash, ${inTrash} tickets`);
   $('#bin-label').textContent = inTrash ? `Trash ${inTrash}` : 'Trash';
   $('#tray-empty').hidden = inTray > 0;
   $('#desk-empty').hidden = all.some(t => t.state === 'desk');
@@ -898,7 +1177,6 @@ function apply(t) {
   const el = els.get(t.id);
   if (el) drawThread(el, t);
   drawCounts();
-  if (sheetId === t.id) drawSheet();
 }
 function announce(old, t) {
   if (!old) {
@@ -941,6 +1219,7 @@ function freeSpot() {
   return { x: Math.round(Math.max(0, x0) + (n % 6) * 36), y: Math.round(Math.max(0, y0) + (n % 6) * 28 + Math.floor(n / 6) * 24) };
 }
 function move(t, change) {
+  if (change.state && change.state !== t.state && expandedId === t.id) collapse(t.id);
   const next = { ...t, ...change, state: change.state || t.state };
   if (change.front) next.z = Math.max(0, ...[...tickets.values()].map(v => v.z)) + 1;
   apply(next);
@@ -950,19 +1229,27 @@ function settle(id) {
   const el = els.get(id);
   if (el && !calm) el.animate([{ transform: 'scale(1.03)' }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
 }
+function undoTo(id, state) {
+  // The phone's Undo: put it back where it was (the desk keeps its spot on the server)
+  return { label: 'Undo', run: () => { const t = tickets.get(id); if (t && t.state !== state) move(t, { state }); } };
+}
 function keepOnDesk(id) {
+  markRead(id);
   play('land');
   move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true });
   settle(id);
   const el = els.get(id);
-  if (el && !isPhone()) el.querySelector('.actions button:not([hidden])').focus();
+  if (isPhone()) toast(`${number(id)} kept on the desk`, undoTo(id, 'tray'));
+  else if (el) el.querySelector('.actions button:not([hidden])').focus();
 }
-function toTrash(id) {
-  const el = els.get(id);
+function toTrash(id, options = {}) {
+  const el = els.get(id), was = tickets.get(id)?.state;
+  markRead(id);
   play('crumple');
   play('drop', { delay: 0.24 });
-  if (el) toss(el);
+  if (el && !options.noToss) toss(el);
   move(tickets.get(id), { state: 'trash' });
+  if (isPhone()) toast(`${number(id)} moved to the trash`, undoTo(id, was));
 }
 function toss(el) {
   // A quick throw at the bin: a copy flies, the ticket itself is already gone.
@@ -1134,6 +1421,61 @@ function overBin(ev) {
   return r.width > 0 && ev.clientX >= r.left - m && ev.clientX <= r.right + m && ev.clientY >= r.top - m && ev.clientY <= r.bottom + m;
 }
 
+// ── Swiping a stub (phone): right keeps it on the desk, left trashes it ──
+// The stub has touch-action: pan-y, so the browser keeps vertical scrolling and leaves
+// sideways moves to us. A move that starts vertical is left alone entirely.
+let swipedAt = 0;
+function beginSwipe(e, el) {
+  if (!isPhone() || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button, a, textarea, pre')) return;
+  if (!el.parentElement || (el.parentElement !== tray && el.parentElement !== plane)) return;
+  const id = Number(el.dataset.id), t = tickets.get(id);
+  if (!t) return;
+  const paper = el.querySelector('.paper'), hint = el.querySelector('.swipe-hint');
+  const canKeep = t.state === 'tray';
+  const x0 = e.clientX, y0 = e.clientY, width = el.offsetWidth;
+  let mode = null, dx = 0;
+  const reset = () => { el.classList.remove('swiping'); paper.style.transition = paper.style.transform = ''; hint.style.opacity = ''; };
+  const stop = () => {
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerup', onUp);
+    el.removeEventListener('pointercancel', onCancel);
+  };
+  const onMove = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    const mx = ev.clientX - x0, my = ev.clientY - y0;
+    if (!mode) {
+      if (Math.hypot(mx, my) < 10) return;
+      mode = Math.abs(mx) > Math.abs(my) * 1.5 ? 'swipe' : 'scroll';
+      if (mode === 'scroll') { stop(); return; }
+      el.classList.add('swiping');
+    }
+    dx = mx > 0 && !canKeep ? mx / 4 : mx; // nothing to keep on the desk tab: it only gives a little
+    paper.style.transform = `translateX(${dx}px)`;
+    const side = dx > 0 ? 'keep' : 'trash';
+    if (hint.dataset.side !== side) { hint.dataset.side = side; hint.textContent = side === 'keep' ? 'Keep on desk' : 'Trash'; }
+    hint.style.opacity = String(Math.min(1, Math.abs(dx) / (width * 0.25)));
+  };
+  const onUp = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    stop();
+    if (mode !== 'swipe') return;
+    swipedAt = Date.now();
+    const action = dx < -width * 0.33 ? 'trash' : dx > width * 0.33 && canKeep ? 'keep' : null;
+    paper.style.transition = calm ? 'none' : 'transform .18s ease-out';
+    if (!action) { paper.style.transform = ''; setTimeout(reset, 200); return; }
+    paper.style.transform = `translateX(${action === 'keep' ? width * 1.1 : -width * 1.1}px)`;
+    setTimeout(() => {
+      reset();
+      if (!tickets.has(id)) return;
+      if (action === 'keep') keepOnDesk(id); else toTrash(id, { noToss: true });
+    }, calm ? 0 : 180);
+  };
+  const onCancel = ev => { if (ev.pointerId !== e.pointerId) return; stop(); reset(); };
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerup', onUp);
+  el.addEventListener('pointercancel', onCancel);
+}
+
 // ── Trash ────────────────────────────────────────────────────────────
 function drawTrash() {
   const list = [...tickets.values()].filter(t => t.state === 'trash')
@@ -1142,6 +1484,7 @@ function drawTrash() {
   $('#trash-list').replaceChildren(...list.map(t => {
     const li = mk('li');
     li.dataset.id = t.id;
+    li.addEventListener('pointerdown', e => beginLongPress(e, li, () => trashMenu(t.id)));
     const actions = mk('div', 'row-actions');
     const forGood = button('Delete for good', () => {
       if (forGood.dataset.sure) {
@@ -1168,51 +1511,121 @@ $('#trash-close').addEventListener('click', () => $('#trash-panel').classList.re
 addEventListener('keydown', e => { if (e.key === 'Escape') $('#trash-panel').classList.remove('open'); });
 
 // ── An open ticket on a phone: actions at the bottom ─────────────────
-let sheetId = null;
-function openSheet(id) {
-  sheetId = id;
-  $('#sheet-form').hidden = true;
-  drawSheet();
-  if (!$('#sheet').open) $('#sheet').showModal();
-  $('#sheet-close').focus();
+// ── A ticket on a phone: tap unfolds the whole receipt in place, with its chat and a text box ──
+let expandedId = null;
+function setExpanded(id) {
+  if (expandedId !== null && expandedId !== id) {
+    const old = els.get(expandedId);
+    if (old) { old.classList.remove('expanded'); old.querySelector('.composer').hidden = true; old.querySelector('textarea').blur(); }
+  }
+  expandedId = id;
+  const el = els.get(id);
+  if (!el) { expandedId = null; return; }
+  el.classList.add('expanded');
+  el.querySelector('.composer').hidden = false;
+  fitArea(el.querySelector('textarea'));
+  markRead(id);
+  // Keep the top of the unfolded receipt in view, under the header
+  const top = el.getBoundingClientRect().top, bar = $('.bar').getBoundingClientRect().bottom;
+  if (top < bar + 8 || top > innerHeight * 0.6) scrollBy({ top: top - bar - 12, behavior: calm ? 'auto' : 'smooth' });
 }
-function drawSheet() {
-  const t = tickets.get(sheetId), el = els.get(sheetId);
-  if (!t || t.state === 'trash' || !el) { closeSheet(); return; }
-  const copy = el.querySelector('.paper').cloneNode(true);
-  copy.querySelector('.composer').remove();
-  const holder = mk('div', 'ticket');
-  holder.append(copy);
-  $('#sheet-body').replaceChildren(holder);
-  $('#sheet-title').textContent = `${MARKS[t.kind]}  ${number(t.id)}`;
-  $('#sheet-keep').hidden = t.state !== 'tray';
+function collapse(id) {
+  const el = els.get(id);
+  if (expandedId === id) expandedId = null;
+  if (!el) return;
+  el.classList.remove('expanded');
+  el.querySelector('.composer').hidden = true;
+  el.querySelector('textarea').blur();
+  const top = el.getBoundingClientRect().top, bar = $('.bar').getBoundingClientRect().bottom;
+  if (top < bar) scrollBy({ top: top - bar - 12 });
 }
-function closeSheet() {
-  sheetId = null;
-  if ($('#sheet').open) $('#sheet').close();
+function tapTicket(e, el) {
+  const id = Number(el.dataset.id);
+  if (el.classList.contains('expanded')) {
+    // Reading, writing, links and the chat's own button don't fold it; the rest of the receipt does
+    if (e.target.closest('.composer, a, button, pre')) return;
+    collapse(id);
+  } else setExpanded(id);
 }
-$('#sheet').addEventListener('close', () => { sheetId = null; });
-$('#sheet-close').addEventListener('click', closeSheet);
-$('#sheet-keep').addEventListener('click', () => { keepOnDesk(sheetId); closeSheet(); });
-$('#sheet-trash').addEventListener('click', () => { const id = sheetId; closeSheet(); toTrash(id); });
-$('#sheet-comment').addEventListener('click', () => {
-  $('#sheet-form').hidden = false;
-  $('#sheet-text').focus();
-  $('#sheet-text').scrollIntoView({ block: 'nearest' });
-});
-$('#sheet-text').addEventListener('input', () => { $('#sheet-send').disabled = !$('#sheet-text').value.trim(); });
-$('#sheet-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const text = $('#sheet-text').value.trim();
-  if (!text || !sheetId) return;
-  $('#sheet-send').disabled = true;
-  try {
-    apply(await send('POST', `/api/tickets/${sheetId}/comments`, { text }));
-    $('#sheet-text').value = '';
-    $('#sheet-form').hidden = true;
-    toast('Comment sent');
-  } catch { $('#sheet-send').disabled = false; }
-});
+function fitArea(area) {
+  // The phone's text box grows with what you write, up to a few lines
+  if (!isPhone() || !area) return;
+  area.style.height = 'auto';
+  area.style.height = Math.min(area.scrollHeight + 2, 160) + 'px';
+}
+// The keyboard: Chrome shrinks the page (interactive-widget=resizes-content); Safari doesn't,
+// so the windows follow the visible part of the screen, and the text box being typed in stays in sight.
+if (window.visualViewport) {
+  const fit = () => {
+    document.documentElement.style.setProperty('--vvh', Math.round(visualViewport.height) + 'px');
+    const f = document.activeElement;
+    if (isPhone() && f && f.closest && f.closest('.composer')) f.closest('.composer').scrollIntoView({ block: 'nearest' });
+  };
+  visualViewport.addEventListener('resize', fit);
+  fit();
+}
+
+// ── Long press (phone): a menu of what can be done with it ──
+const LONG_PRESS_MS = 450;
+let pressedAt = 0; // a long press's own click must not also unfold the ticket
+function beginLongPress(e, target, open) {
+  if (!isPhone() || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button, a, textarea, input')) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  const stop = () => {
+    clearTimeout(timer);
+    removeEventListener('pointermove', onMove, true);
+    removeEventListener('pointerup', stop, true);
+    removeEventListener('pointercancel', stop, true);
+    removeEventListener('scroll', stop, true);
+  };
+  const onMove = ev => { if (ev.pointerId === e.pointerId && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) stop(); };
+  const timer = setTimeout(() => {
+    stop();
+    pressedAt = Date.now();
+    try { navigator.vibrate?.(12); } catch {}
+    open();
+  }, LONG_PRESS_MS);
+  addEventListener('pointermove', onMove, true);
+  addEventListener('pointerup', stop, true);
+  addEventListener('pointercancel', stop, true);
+  addEventListener('scroll', stop, true);
+}
+document.addEventListener('contextmenu', e => { if (isPhone() && e.target.closest('.ticket, #trash-list li') && !e.target.closest('textarea, a')) e.preventDefault(); });
+function openMenu(title, sub, items) {
+  $('#menu-title').textContent = title;
+  $('#menu-sub').textContent = sub;
+  $('#menu-items').replaceChildren(...items.map(item => {
+    const b = mk('button', item.danger ? 'danger' : '', item.label);
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      if (item.confirm && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = item.confirm; return; }
+      $('#menu').close();
+      item.run();
+    });
+    return b;
+  }));
+  $('#menu').showModal();
+}
+function ticketMenu(id) {
+  const t = tickets.get(id);
+  if (!t) return;
+  const items = [];
+  if (t.state === 'tray') items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
+  if (t.state === 'desk') items.push({ label: 'Back to tray', run: () => { move(tickets.get(id), { state: 'tray' }); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
+  if (t.comments.length) items.push({ label: folded.has(id) ? `Show chat (${t.comments.length})` : 'Hide chat', run: () => setFolded(id, !folded.has(id)) });
+  items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
+  openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}${t.from ? '  ·  ' + t.from : ''}`, items);
+}
+function trashMenu(id) {
+  const t = tickets.get(id);
+  if (!t) return;
+  openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}`, [
+    { label: 'Restore', run: () => restore(id) },
+    { label: 'Delete for good', confirm: 'Really delete? Tap again', danger: true, run: () => send('DELETE', `/api/tickets/${id}`).then(() => forget(id), () => {}) },
+  ]);
+}
+$('#menu-cancel').addEventListener('click', () => $('#menu').close());
+$('#menu').addEventListener('click', e => { if (e.target === $('#menu') && Date.now() - pressedAt > 700) $('#menu').close(); }); // not the long press's own lift // a tap on the dimmed page closes it
 
 // ── A ticket you open for an agent ───────────────────────────────────
 async function openNewTicket() {
@@ -1291,6 +1704,7 @@ function reconcile(list, missed) {
   // Brings this page in line with the whole desk. `missed` is the server's answer to
   // "what came after the last ticket I saw"; once loaded, anything unknown is new.
   const present = new Set(list.map(t => t.id));
+  startRead(list);
   for (const id of [...tickets.keys()]) if (!present.has(id)) forget(id);
   const fresh = list.filter(t => !tickets.has(t.id) && (hasLoaded || (missed || []).includes(t.id)));
   const toPrint = new Set(fresh.slice(-MAX_ANIMATED_CATCH_UP).map(t => t.id));
