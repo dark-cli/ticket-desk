@@ -27,6 +27,7 @@ USAGE = """usage:
   ticket reply ID "text" [--attach FILE ...]            answer on the ticket (with files, e.g. a screenshot);
                                                          marks its comments handled
   ticket ack ID                                          mark its comments handled with no reply
+  ticket update ID "Title" ["Line" ...]                  rewrite a ticket's title and lines (a tracker ticking its parts)
   ticket status [ID ...] [--from NAME]                   where tickets are now: tray, desk or trash
 
 --from on inbox: only tickets printed with that --from name.
@@ -304,7 +305,19 @@ def cmd_ack(args):
     print(f"Comments on ticket #{number} marked handled.")
 
 
-COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "status": cmd_status}
+def cmd_update(args):
+    args = only_positional(args)
+    if len(args) < 2:
+        fail(f'update needs an ID and a title\n{USAGE}', 2)
+    number = ticket_id(args[0])
+    ticket = call("POST", f"/api/tickets/{number}/rewrite", {"title": args[1], "lines": args[2:]})
+    print(f"Ticket #{number} rewritten.")
+    if ticket["state"] == "trash":
+        print(TRASH_NOTE.format(number=number))
+
+
+COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "status": cmd_status,
+            "update": cmd_update}
 
 
 def main():

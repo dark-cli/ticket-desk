@@ -317,6 +317,19 @@ class Desk:
             )
         return self.get(ticket_id)
 
+    def rewrite(self, ticket_id, body):
+        """An agent rewrites its own ticket's title and lines (a tracker ticking its parts); place and chat stay."""
+        self.get(ticket_id)
+        title = clean_text(body.get("title"), "title")
+        lines = body.get("lines", [])
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise BadRequest("lines must be a list of text")
+        split = [part for line in lines for part in line.split("\n")]
+        with self.db:
+            self.db.execute("UPDATE tickets SET title=?, lines=? WHERE id=?",
+                            (title, json.dumps(split, ensure_ascii=False), ticket_id))
+        return self.get(ticket_id)
+
     def delete(self, ticket_id):
         self.get(ticket_id)
         with self.db:
@@ -759,6 +772,12 @@ async def reply(request):
     return json_response(ticket)
 
 
+async def rewrite(request):
+    ticket = desk.rewrite(ticket_id(request), await read_json(request))
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response(ticket)
+
+
 async def upload(request):
     """Files for a comment, a reply or a new ticket: multipart, each part a file, at most MAX_FILE each.
     Answers their ids; the comment that sends them takes them (JSON "files": [ids])."""
@@ -849,6 +868,7 @@ def make_app():
         web.delete(r"/api/tickets/{id:\d+}", remove),
         web.post(r"/api/tickets/{id:\d+}/comments", comment),
         web.post(r"/api/tickets/{id:\d+}/reply", reply),
+        web.post(r"/api/tickets/{id:\d+}/rewrite", rewrite),
         web.post(r"/api/tickets/{id:\d+}/ack", ack),
         web.post("/api/uploads", upload),
         web.get(r"/api/files/{id:\d+}", get_file),

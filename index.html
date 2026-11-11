@@ -1397,6 +1397,12 @@ function drawCounts() {
 
 // ── Taking in what the server says ───────────────────────────────────
 function apply(t) {
+  const before = tickets.get(t.id);
+  // A tracker rewritten by its agent (`ticket update`): its paper is drawn again with the new title and lines
+  if (before && (before.title !== t.title || JSON.stringify(before.lines) !== JSON.stringify(t.lines))) {
+    const old = els.get(t.id);
+    if (old) { old.remove(); els.delete(t.id); }
+  }
   tickets.set(t.id, t);
   place(t);
   const el = els.get(t.id);
