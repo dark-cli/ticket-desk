@@ -176,6 +176,13 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 .note-meta { font-size: 10px; letter-spacing: .05em; color: var(--faded); font-weight: 700; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.agent { padding-inline-start: 9px; border-inline-start: 3px solid var(--ink); }
+.writer { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+.avatar {
+  display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; overflow: hidden;
+  background: var(--ink); color: var(--paper); font: 700 8px/1 var(--ui); letter-spacing: 0;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.sender .writer { font-weight: 700; color: var(--ink); }
 .composer { margin-top: 12px; display: grid; gap: 6px; }
 .composer textarea, #sheet-form textarea {
   width: 100%; min-height: 64px; resize: vertical; padding: 8px; border-radius: 6px;
@@ -744,6 +751,7 @@ function build(t) {
   el.addEventListener('pointerdown', e => beginDrag(e, el));
   el.addEventListener('click', e => { if (isPhone() && !e.target.closest('button, textarea, a')) openSheet(t.id); });
   drawThread(el, t);
+  drawOpener(el, t);
   els.set(t.id, el);
   return el;
 }
@@ -756,13 +764,46 @@ function setFolded(id, fold) {
   if (el && t) drawThread(el, t);
   if (sheetId === id) drawSheet();
 }
+// People (data/people.json on the server): names and avatars for who wrote a comment or opened a ticket
+let people = new Map(), myId = null;
+async function loadPeople() {
+  try {
+    const answer = await api('GET', '/api/people');
+    people = new Map(answer.people.map(p => [p.id, p]));
+    myId = answer.me;
+    for (const [id, el] of els) { const t = tickets.get(id); if (t) { drawThread(el, t); drawOpener(el, t); } }
+    if (sheetId) drawSheet();
+  } catch {}
+}
+function avatar(person) {
+  const box = mk('span', 'avatar');
+  if (person?.avatar) { const img = mk('img'); img.src = person.avatar; img.alt = ''; box.append(img); }
+  else box.textContent = person?.initials || '?';
+  return box;
+}
+function writer(who) {
+  // who: { person, name, byOwner } from the server, drawn with the avatar from the people list
+  const person = (who?.person && people.get(who.person)) || [...people.values()].find(p => p.owner);
+  const line = mk('span', 'writer');
+  line.append(avatar(person), mk('span', '', who?.name || person?.name || 'You'));
+  return line;
+}
+function drawOpener(el, t) {
+  if (t.kind !== 'OWNER') return;
+  el.querySelector('.sender').replaceChildren(writer(t.openedBy), autoDir(mk('span', '', `  ${number(t.id)}  to: ${t.from}`)));
+  // Opened by whoever is looking: FROM YOU; by someone else: FROM their first name
+  const by = t.openedBy?.person, name = t.openedBy?.name;
+  el.querySelector('.mark span').textContent = !by || by === myId || !name ? MARKS.OWNER : `> FROM ${name.split(' ')[0].toUpperCase()} <`;
+}
 function drawThread(el, t) {
   const thread = el.querySelector('.thread');
   const notes = t.comments.map(c => {
     const note = mk('div', `note ${c.author}`);
-    const by = c.author === 'owner' ? 'YOU' : 'AGENT';
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
-    note.append(mk('div', 'note-meta', `${by} ${fmtTime(c.createdAt)}${status}`));
+    const meta = mk('div', 'note-meta');
+    if (c.author === 'owner') meta.append(writer(c), ` ${fmtTime(c.createdAt)}${status}`);
+    else meta.textContent = `AGENT ${fmtTime(c.createdAt)}`;
+    note.append(meta);
     note.append(md(c.text, 'note-text'));
     return note;
   });
@@ -1314,6 +1355,7 @@ function reconnectNow() {
   backoff = 500;
   connect();
 }
+loadPeople();
 connect();
 setInterval(() => {
   // A socket that has gone quiet is dead even if the browser hasn't noticed.

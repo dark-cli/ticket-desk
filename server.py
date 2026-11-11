@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Ticket Desk: a virtual receipt printer. aiohttp (HTTP and WebSocket on one port), 127.0.0.1 only."""
 import asyncio
+import base64
 import hashlib
 import json
 import logging
 import math
 import os
 import sqlite3
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -79,11 +81,26 @@ class Desk:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        # Who wrote it (a people.json id): added later, so older rows have none (they were all the owner's)
+        for table, column in (("comments", "person"), ("tickets", "opened_by")):
+            names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            if column not in names:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+        self.db.commit()
+
+    @staticmethod
+    def _who(person_id):
+        """A writer as the CLI and page show them: id, name, whether it is the owner (no id: the owner, from before)."""
+        person = people.get(person_id) if person_id else people.owner()
+        if person is None:
+            return {"person": person_id, "name": None, "byOwner": not person_id}
+        return {"person": person["id"], "name": person["name"], "byOwner": bool(person.get("owner"))}
 
     def _comments(self, ticket_id):
         rows = self.db.execute("SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,))
         return [
-            {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"])}
+            {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"]),
+             **(self._who(c["person"]) if c["author"] == "owner" else {})}
             for c in rows
         ]
 
@@ -93,6 +110,7 @@ class Desk:
             "from": row["sender"], "createdAt": row["created_at"], "state": row["state"],
             "x": row["x"], "y": row["y"], "z": row["z"], "trashedAt": row["trashed_at"],
             "comments": self._comments(row["id"]),
+            **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" else {}),
         }
 
     def get(self, ticket_id):
@@ -123,7 +141,7 @@ class Desk:
             )
         return self.get(cur.lastrowid)
 
-    def open(self, body):
+    def open(self, body, person=None):
         """A ticket the owner opens for an agent: on his desk at once, his message its first comment."""
         to = clean_text(body.get("to"), "to")
         title = clean_text(body.get("title"), "title")
@@ -135,13 +153,13 @@ class Desk:
         with self.db:
             z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
             cur = self.db.execute(
-                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, x, y, z)"
-                " VALUES ('OWNER',?,'[]',?,?,'desk',?,?,?)",
-                (title, to, now(), x, y, z),
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, x, y, z, opened_by)"
+                " VALUES ('OWNER',?,'[]',?,?,'desk',?,?,?,?)",
+                (title, to, now(), x, y, z, person),
             )
             self.db.execute(
-                "INSERT INTO comments (ticket_id, author, text, created_at) VALUES (?,'owner',?,?)",
-                (cur.lastrowid, text, now()),
+                "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
+                (cur.lastrowid, text, now(), person),
             )
         return self.get(cur.lastrowid)
 
@@ -185,13 +203,13 @@ class Desk:
         with self.db:
             self.db.execute("DELETE FROM tickets WHERE id = ?", (ticket_id,))
 
-    def comment(self, ticket_id, text):
+    def comment(self, ticket_id, text, person=None):
         text = clean_text(text, "comment")
         self.get(ticket_id)
         with self.db:
             self.db.execute(
-                "INSERT INTO comments (ticket_id, author, text, created_at) VALUES (?,'owner',?,?)",
-                (ticket_id, text, now()),
+                "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
+                (ticket_id, text, now(), person),
             )
         return self.get(ticket_id)
 
@@ -319,12 +337,82 @@ class Access:
             options={"require": ["exp", "aud", "iss"]},
         )
         email = claims.get("email")
-        if not isinstance(email, str) or email.strip().lower() not in settings["emails"]:
+        if not isinstance(email, str) or email.strip().lower() not in settings["emails"] | people.emails():
+            # Partly hidden in the log, enough to see a mismatch: "al…@gmail.com", or what the token held instead
+            shown = f"{email[:2]}…@{email.partition('@')[2]}" if isinstance(email, str) and "@" in email \
+                else f"no email (claims: {', '.join(sorted(claims))})"
+            log.warning("signed in as %s, not an allowed email", shown)
             raise PermissionError("email not allowed")
         return email
 
 
 access = Access(ACCESS_FILE)
+
+
+class People:
+    """Who uses the desk, from data/people.json (git-ignored), reread when it changes:
+    {"people": [{"id", "name", "owner": bool, "emails": [...], "github": "login" | "initials": "ZL"}]}.
+    Their emails may sign in through the tunnel (with access.json's); from this PC it is the owner.
+    A GitHub avatar is fetched once and kept in data/avatars/, then served inline (the page loads nothing else)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.stamp = None
+        self.list = []
+
+    def load(self):
+        try:
+            stamp = self.path.stat().st_mtime_ns
+        except FileNotFoundError:
+            self.stamp, self.list = None, []
+            return self.list
+        if stamp != self.stamp:
+            self.stamp = stamp
+            try:
+                raw = json.loads(self.path.read_text()).get("people", [])
+                self.list = [p for p in raw if isinstance(p, dict) and isinstance(p.get("id"), str) and isinstance(p.get("name"), str)]
+            except (ValueError, OSError) as e:
+                log.warning("people.json can't be read (%s)", type(e).__name__)
+                self.list = []
+        return self.list
+
+    def by_email(self, email):
+        email = email.strip().lower()
+        return next((p for p in self.load() if email in {e.strip().lower() for e in p.get("emails", [])}), None)
+
+    def owner(self):
+        return next((p for p in self.load() if p.get("owner")), None)
+
+    def get(self, person_id):
+        return next((p for p in self.load() if p["id"] == person_id), None)
+
+    def emails(self):
+        return {e.strip().lower() for p in self.load() for e in p.get("emails", []) if isinstance(e, str) and "@" in e}
+
+    def avatar(self, person):
+        login = person.get("github")
+        if not isinstance(login, str) or not login.replace("-", "").isalnum():
+            return None
+        cached = DATA / "avatars" / f"{login}.png"
+        if not cached.exists():
+            try:
+                with urllib.request.urlopen(f"https://github.com/{login}.png?size=96", timeout=10) as r:
+                    data = r.read(512 * 1024)
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                cached.write_bytes(data)
+            except (OSError, ValueError) as e:
+                log.warning("avatar for %s not fetched (%s)", login, type(e).__name__)
+                return None
+        return "data:image/png;base64," + base64.b64encode(cached.read_bytes()).decode()
+
+    def public(self):
+        """What the page shows: never the emails."""
+        return [{"id": p["id"], "name": p["name"], "owner": bool(p.get("owner")),
+                 "initials": p.get("initials") or "".join(w[0] for w in p["name"].split()[:2]).upper(),
+                 "avatar": self.avatar(p)} for p in self.load()]
+
+
+people = People(DATA / "people.json")
 
 
 def public_hostname():
@@ -360,6 +448,8 @@ async def authorised(request):
     if request.remote not in LOOPBACK:
         return False, "not from this machine"
     if not through_tunnel(request):
+        owner = people.owner()
+        request["person"] = owner["id"] if owner else None  # this PC is the owner's
         return True, None
     settings = access.load()
     if not settings:
@@ -370,9 +460,11 @@ async def authorised(request):
     if not token:
         return False, "no Access token"
     try:
-        await asyncio.to_thread(access.check, token)
+        email = await asyncio.to_thread(access.check, token)
     except (jwt.PyJWTError, PermissionError) as e:
         return False, type(e).__name__
+    person = people.by_email(email) or people.owner()  # an access.json email with no profile is the owner's
+    request["person"] = person["id"] if person else None
     return True, None
 
 
@@ -498,7 +590,7 @@ async def create(request):
 
 
 async def open_ticket(request):
-    ticket = desk.open(await read_json(request))
+    ticket = desk.open(await read_json(request), request.get("person"))
     log.info("owner opened #%d", ticket["id"])
     hub.comment_arrived()
     await hub.publish({"type": "new", "ticket": ticket})
@@ -507,6 +599,11 @@ async def open_ticket(request):
 
 async def senders(request):
     return json_response(desk.senders())
+
+
+async def people_list(request):
+    """Names, avatars and who is looking: the page draws writers with them. Never the emails."""
+    return json_response({"people": await asyncio.to_thread(people.public), "me": request.get("person")})
 
 
 async def change(request):
@@ -523,7 +620,7 @@ async def remove(request):
 
 
 async def comment(request):
-    ticket = desk.comment(ticket_id(request), (await read_json(request)).get("text"))
+    ticket = desk.comment(ticket_id(request), (await read_json(request)).get("text"), request.get("person"))
     hub.comment_arrived()
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
@@ -564,6 +661,7 @@ def make_app():
         web.post("/api/tickets", create),
         web.post("/api/tickets/open", open_ticket),
         web.get("/api/senders", senders),
+        web.get("/api/people", people_list),
         web.patch(r"/api/tickets/{id:\d+}", change),
         web.delete(r"/api/tickets/{id:\d+}", remove),
         web.post(r"/api/tickets/{id:\d+}/comments", comment),

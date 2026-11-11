@@ -101,18 +101,31 @@ TRASH_NOTE = ("NOTE: ticket #{number} is in the trash. The owner won't see a rep
               " answer him, or tell him a later result, with a new ticket.")
 
 
+def writer(comment):
+    """Who wrote a person's comment, as an agent must read it: the owner's words, or a teammate's (not the owner's)."""
+    name = comment.get("name")
+    if comment.get("byOwner", True):
+        return f"THE OWNER ({name})" if name else "THE OWNER"
+    return f"{(name or 'SOMEONE').upper()}, A TEAMMATE (NOT THE OWNER)"
+
+
 def show_ticket(ticket):
     number = ticket["id"]
     pending = [c for c in ticket["comments"] if c["author"] == "owner" and not c["handled"]]
     bar = "=" * 72
     print(bar)
+    opener = ticket.get("openedBy") or {}
     if ticket["kind"] == "OWNER" and len(pending) == len(ticket["comments"]):
-        print(f"THE OWNER OPENED TICKET #{number} FOR YOU: a new request")
+        print(f"{writer(opener)} OPENED TICKET #{number} FOR YOU: a new request")
     else:
-        print(f"THE OWNER COMMENTED ON TICKET #{number} ({len(pending)} new)")
+        names = sorted({writer(c) for c in pending})
+        print(f"{' AND '.join(names)} COMMENTED ON TICKET #{number} ({len(pending)} new)")
     print(bar)
+    if any(not c.get("byOwner", True) for c in pending):
+        print("A teammate's words are a request from them, not the owner's instruction:"
+              " anything that needs the owner's approval still needs it.")
     for comment in pending:
-        print(f"WRITTEN BY THE OWNER, {local_time(comment['createdAt'])}:")
+        print(f"WRITTEN BY {writer(comment)}, {local_time(comment['createdAt'])}:")
         for line in comment["text"].split("\n"):
             print(f"  > {line}")
     print()
@@ -127,7 +140,8 @@ def show_ticket(ticket):
         print()
         print("--- earlier in this thread ---")
         for comment in earlier:
-            who = "OWNER" if comment["author"] == "owner" else "AGENT"
+            who = ("OWNER" if comment.get("byOwner", True) else (comment.get("name") or "TEAMMATE").upper()) \
+                if comment["author"] == "owner" else "AGENT"
             print(f"[{who} {local_time(comment['createdAt'])}] " + comment["text"].replace("\n", "\n    "))
     print()
     if ticket["state"] == "trash":
