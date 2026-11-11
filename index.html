@@ -563,7 +563,7 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
     <label>To agent<input id="new-to" list="new-senders" required autocomplete="off" placeholder="clinic-main"></label>
     <datalist id="new-senders"></datalist>
     <label>Title<input id="new-ticket-title" dir="auto" required autocomplete="off"></label>
-    <label>Message<textarea id="new-text" dir="auto" placeholder="Enter sends, Shift+Enter is a new line. Paste or drop files to attach them."></textarea></label>
+    <label>Message (optional)<textarea id="new-text" dir="auto" placeholder="Enter sends, Shift+Enter is a new line. Paste or drop files to attach them."></textarea></label>
     <div class="pending-files" id="new-files"></div>
     <div class="row-actions"><span id="new-clip-slot"></span><span class="spacer"></span><button type="button" id="new-cancel">Cancel</button><button type="submit" class="primary" id="new-send">Send ticket</button></div>
   </form>
@@ -1962,7 +1962,6 @@ $('#new-form').addEventListener('submit', async e => {
   e.preventDefault();
   const to = $('#new-to').value.trim(), title = $('#new-ticket-title').value.trim(), text = $('#new-text').value.trim();
   if (!to || !title) return;
-  if (!text && !newAtt.files.length) { toast('Write a message or attach a file'); $('#new-text').focus(); return; }
   $('#new-send').disabled = true;
   try {
     const files = await uploadFiles(newAtt.files);

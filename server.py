@@ -261,7 +261,9 @@ class Desk:
         to = clean_text(body.get("to"), "to")
         title = clean_text(body.get("title"), "title")
         uploads = self._check_uploads(file_ids(body))
-        text = clean_text(body.get("text"), "message", empty_ok=bool(uploads))
+        # The message is optional (the owner, 2026-11-11): a title alone is a request. The first comment is still
+        # written, empty if need be, because it is what reaches the agent's inbox.
+        text = clean_text(body.get("text"), "message", empty_ok=True)
         x, y = body.get("x"), body.get("y")
         for value in (x, y):
             if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):

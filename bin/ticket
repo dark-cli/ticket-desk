@@ -214,6 +214,8 @@ def show_ticket(ticket):
         print(f"WRITTEN BY {writer(comment)}, {local_time(comment['createdAt'])}:")
         for line in comment["text"].split("\n") if comment["text"] else []:
             print(f"  > {line}")
+        if not comment["text"] and not comment.get("files") and ticket["kind"] == "OWNER":
+            print("  (no message: the ticket's title below is the request)")
         show_files(comment, "  ")
     print()
     print(f"--- the ticket it is about: #{number} [{ticket['kind']}] printed {local_time(ticket['createdAt'])}"
