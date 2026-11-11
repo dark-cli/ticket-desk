@@ -46,7 +46,7 @@ def call(method, path, body=None, timeout=10):
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
         fail(
             f"the Ticket Desk server isn't responding at {BASE} ({getattr(e, 'reason', e)}).\n"
-            "Start it with: systemctl --user start ticket-desk"
+            "Start it with: docker start ticket-desk  (or docker compose up -d in ~/dev/ticket-desk)"
         )
 
 

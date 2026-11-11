@@ -1,0 +1,12 @@
+# The Ticket Desk as a container. Host networking keeps it on 127.0.0.1:4747 only, as before:
+# the ticket command, the browser and the host tunnel reach it there, and the server's loopback check holds.
+services:
+  desk:
+    build: .
+    image: ticket-desk
+    container_name: ticket-desk
+    network_mode: host
+    restart: unless-stopped
+    user: "1000:1000"   # the files in data/ stay the owner's
+    volumes:
+      - ./data:/data:Z  # :Z for SELinux (Fedora)
