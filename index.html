@@ -140,6 +140,20 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 .body { margin-top: var(--line-h); }
 .line { margin: 0; min-height: var(--line-h); overflow-wrap: anywhere; white-space: pre-wrap; }
 .closing { margin-top: var(--line-h); }
+/* Markdown inside a ticket: still the receipt's font and lines */
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0 0 calc(var(--line-h, 1.4em) / 2); }
+.md ul, .md ol { padding-inline-start: 1.4em; }
+.md h1, .md h2, .md h3, .md h4 { font-size: inherit; font-weight: 800; margin: 0 0 4px; }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.md code { background: rgba(0,0,0,.07); padding: 0 3px; border-radius: 3px; font-family: var(--mono); }
+.md pre { background: rgba(0,0,0,.06); padding: 6px 8px; border-radius: 4px; overflow-x: auto; white-space: pre; user-select: text; -webkit-user-select: text; cursor: text; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { border-inline-start: 3px solid var(--faded); padding-inline-start: 8px; color: var(--faded); }
+.md table { border-collapse: collapse; } .md td, .md th { border: 1px solid #c9c5bb; padding: 1px 6px; }
+.md hr { border: 0; border-top: 1px dashed var(--ink); }
 .sender { margin-top: var(--line-h); font-size: 10px; line-height: 1.4; color: var(--faded); text-align: center; overflow-wrap: anywhere; }
 .ticket.open .body, .ticket.open .thread { user-select: text; -webkit-user-select: text; cursor: text; }
 .thread:empty { display: none; }
@@ -333,6 +347,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 <div id="drag-layer"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
+<!--VENDOR-->
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
@@ -658,6 +673,14 @@ function mk(tag, cls, text) {
   return e;
 }
 function autoDir(e) { e.dir = 'auto'; return e; }
+// Markdown (marked, cleaned by DOMPurify): links open in a new tab; a single newline stays a line break, like a receipt
+function md(text, cls) {
+  const box = autoDir(mk('div', `md ${cls || ''}`));
+  if (!window.marked || !window.DOMPurify) { box.textContent = text; box.style.whiteSpace = 'pre-wrap'; return box; }
+  box.innerHTML = DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true }));
+  for (const a of box.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  return box;
+}
 function button(text, onClick, cls) {
   const b = mk('button', cls || '', text);
   b.type = 'button';
@@ -677,7 +700,7 @@ function build(t) {
   paper.append(head, autoDir(mk('h2', 'title', t.title)));
   if (t.lines.length) {
     const body = mk('div', 'body');
-    for (const line of t.lines) body.append(autoDir(mk('p', 'line', line)));
+    body.append(md(t.lines.join('\n')));
     paper.append(body);
   }
   paper.append(mk('div', 'rule closing', PRINTER_RULE));
@@ -719,7 +742,7 @@ function build(t) {
   actions.append(keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
   el.append(paper, actions);
   el.addEventListener('pointerdown', e => beginDrag(e, el));
-  el.addEventListener('click', e => { if (isPhone() && !e.target.closest('button, textarea')) openSheet(t.id); });
+  el.addEventListener('click', e => { if (isPhone() && !e.target.closest('button, textarea, a')) openSheet(t.id); });
   drawThread(el, t);
   els.set(t.id, el);
   return el;
@@ -740,7 +763,7 @@ function drawThread(el, t) {
     const by = c.author === 'owner' ? 'YOU' : 'AGENT';
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
     note.append(mk('div', 'note-meta', `${by} ${fmtTime(c.createdAt)}${status}`));
-    for (const line of c.text.split('\n')) note.append(autoDir(mk('div', 'note-text', line)));
+    note.append(md(c.text, 'note-text'));
     return note;
   });
   const fold = folded.has(t.id);
@@ -1001,7 +1024,7 @@ drawView();
 
 // ── Dragging tickets (desktop only) ──────────────────────────────────
 function beginDrag(e, el) {
-  if (isPhone() || e.button !== 0 || e.target.closest('button, textarea')) return;
+  if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre')) return;
   if (el.classList.contains('open') && e.target.closest('.body, .thread')) return;
   if (e.pointerType === 'touch' && !e.target.closest('.head')) return;
   const id = Number(el.dataset.id);

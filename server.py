@@ -575,6 +575,10 @@ def main():
     global desk, page
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     page = (ROOT / "index.html").read_bytes()
+    # Markdown in tickets: marked and DOMPurify (pinned, in vendor/), inlined so the page needs no other source
+    vendor = b"".join(b"<script>" + (ROOT / "vendor" / name).read_bytes().replace(b"</script", b"<\\/script") + b"</script>"
+                      for name in ("marked.min.js", "purify.min.js"))
+    page = page.replace(b"<!--VENDOR-->", vendor, 1)
     desk = Desk(DATA / "desk.sqlite3")
     log.info("Ticket Desk on http://%s:%d", HOST, PORT)
     web.run_app(make_app(), host=HOST, port=PORT, access_log=None, print=None, shutdown_timeout=1)
