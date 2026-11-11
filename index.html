@@ -187,13 +187,60 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .sender .writer { font-weight: 700; color: var(--ink); }
-.composer { margin-top: 12px; display: grid; gap: 6px; }
+.composer { margin-top: 12px; display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 6px; }
+.composer textarea, .composer .pending-files { grid-column: 1 / -1; }
+.composer .clip { grid-column: 1; }
+.composer button[type="submit"] { grid-column: 3; }
 .composer textarea {
   width: 100%; min-height: 64px; resize: vertical; padding: 8px; border-radius: 6px;
   background: #fff; color: var(--ink); border: 1px solid #b9b6ad; font: 13px/1.4 var(--ui);
   user-select: text; -webkit-user-select: text;
 }
-.composer button { justify-self: end; background: var(--ink); color: var(--paper); border: 0; }
+.composer button[type="submit"] { justify-self: end; background: var(--ink); color: var(--paper); border: 0; }
+/* Attachments: a paperclip, the files waiting to go, and in the chat thumbnails and download chips */
+.clip { display: inline-grid; place-items: center; width: 34px; min-width: 34px; padding: 0; color: var(--faded); border-color: #c9c5bb; background: transparent; }
+#new-form .clip { color: var(--muted); border-color: var(--line); }
+.clip svg, .file-chip svg, .pending svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.pending-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.pending-files:empty { display: none; }
+.pending {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 3px 3px 6px; border: 1px solid #c9c5bb; border-radius: 6px;
+  background: #fff; color: var(--ink); font: 12px/1.3 var(--ui);
+}
+#new-form .pending { background: var(--bg); color: var(--text); border-color: var(--line); }
+.pending img { width: 28px; height: 28px; object-fit: cover; border-radius: 3px; }
+.pending .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16ch; }
+.pending .file-size { color: var(--faded); font-size: 11px; }
+.pending button { min-height: 26px; min-width: 26px; padding: 0; border: 0; color: inherit; font-size: 15px; line-height: 1; }
+.attachments { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.thumb { padding: 0; width: 96px; height: 96px; min-height: 0; border: 1px solid #c9c5bb; border-radius: 4px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.attachments .thumb:only-child { width: auto; height: auto; max-width: 100%; }
+.attachments .thumb:only-child img { width: auto; max-width: 100%; height: auto; max-height: 220px; object-fit: contain; }
+.file-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 9px; border: 1px solid #c9c5bb; border-radius: 4px;
+  color: var(--ink); text-decoration: none; font: 12px/1.3 var(--mono); background: #fff;
+}
+.file-chip:hover { border-color: var(--ink); }
+.file-chip .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip .file-size { color: var(--faded); white-space: nowrap; }
+.ticket.drop-hover .paper, #new-ticket.drop-hover { outline: 2px dashed var(--accent); outline-offset: -6px; }
+dialog#lightbox {
+  width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: rgba(0,0,0,.92); color: #fff; box-shadow: none;
+}
+dialog#lightbox[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+dialog#lightbox::backdrop { background: rgba(0,0,0,.6); }
+.lightbox-bar {
+  display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+}
+#lightbox-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.lightbox-bar a, .lightbox-bar button {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid rgba(255,255,255,.3); border-radius: 8px;
+  color: #fff; background: transparent; text-decoration: none; font-size: 14px;
+}
+.lightbox-bar button:hover, .lightbox-bar a:hover { background: rgba(255,255,255,.12); }
+#lightbox-img { place-self: center; max-width: 100%; max-height: 100%; object-fit: contain; padding: 0 8px calc(8px + env(safe-area-inset-bottom)); cursor: zoom-out; }
 .actions { display: flex; gap: 6px; justify-content: center; padding-top: 8px; opacity: 0; transition: opacity .12s; }
 .actions button { background: var(--raised); color: var(--text); font-size: 12px; min-height: 30px; padding: 4px 10px; }
 #tray .actions, .ticket:hover .actions, .ticket:focus-within .actions { opacity: 1; }
@@ -237,7 +284,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 
 /* Phone: a header, a list of ticket stubs, tabs at the bottom; an open ticket is a chat */
 @media (max-width: 700px) {
-  :root { --bar: 56px; --tabbar: 64px; }
+  :root { --bar: 44px; --tabbar: 52px; }
   body { font-size: 15px; padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); overscroll-behavior-y: none; }
   button { min-height: 44px; font-size: 15px; border-radius: 12px; }
   .icon-btn { display: inline-grid; place-items: center; width: 44px; min-width: 44px; padding: 0; border-color: transparent; border-radius: 50%; }
@@ -248,19 +295,27 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     height: calc(var(--bar) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     gap: 4px; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
-  .brand { font-size: 18px; }
+  .brand { font-size: 16px; }
   .link #conn { font-size: 11px; font-weight: 600; }
   .link:not(.offline) #conn { display: none; }
   .link.offline #conn { color: var(--danger); }
   #new-btn .glyph, #new-btn span, #settings-btn .glyph, #settings-btn span, #sound-btn .label { display: none; }
-  #new-btn, #sound-btn, #settings-btn { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; border-color: transparent; border-radius: 50%; }
+  /* 36 px buttons; 44 px wide to the touch through their margins */
+  #new-btn, #sound-btn, #settings-btn {
+    display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0 2px; padding: 0;
+    border-color: transparent; border-radius: 10px; background: transparent;
+  }
+  #new-btn, #sound-btn, #settings-btn { position: relative; }
+  #new-btn::after, #sound-btn::after, #settings-btn::after { content: ""; position: absolute; inset: -4px; }
   #sound-btn[hidden] { display: none; }
-  #new-btn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; margin-inline: 4px; }
+  #new-btn { color: var(--accent); }
+  #new-btn .ic { stroke-width: 2.4; }
+  .bar .ic { width: 21px; height: 21px; }
   #sound-btn .ic { display: none; }
   #sound-btn[data-state="on"] .ic-on, #sound-btn[data-state="locked"] .ic-on, #sound-btn[data-state="off"] .ic-off, #sound-btn[data-state="none"] .ic-off { display: block; }
   #sound-btn[data-state="off"], #sound-btn[data-state="none"] { color: var(--muted); }
   #sound-btn.attention { background: var(--hint); color: #241a00; }
-  #sound-hint { min-height: 36px; padding: 4px 12px; border-radius: 18px; font-size: 13px; }
+  #sound-hint { min-height: 30px; padding: 2px 10px; border-radius: 15px; font-size: 12px; }
 
   /* Tabs at the bottom, like a phone app */
   #tabs {
@@ -270,15 +325,21 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     border-top: 1px solid var(--line);
   }
   #tabs button {
-    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    height: 100%; border: 0; border-radius: 0; font-size: 12px; color: var(--muted); background: transparent;
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    height: 100%; min-height: 0; border: 0; border-radius: 0; font-size: 11px; line-height: 1.2; color: var(--muted); background: transparent;
   }
+  #tabs .ic { width: 21px; height: 21px; }
   #tabs button[aria-selected="true"] { color: var(--accent); font-weight: 650; }
   #tabs button[aria-selected="true"] .ic { stroke-width: 2.2; }
   .tab-count { display: inline; font-variant-numeric: tabular-nums; }
+  /* Typing: the keyboard is up, so the tabs step aside and the text box sits right on it */
+  #tabs { transition: transform .18s cubic-bezier(.2,.7,.3,1), visibility 0s; }
+  body.typing { padding-bottom: 0; }
+  body.typing #tabs { transform: translateY(100%); visibility: hidden; transition: transform .18s cubic-bezier(.2,.7,.3,1), visibility 0s .18s; }
+  body.typing #toast[popover], body.typing #toast { inset-block-end: 12px; }
   .tab-badge {
-    display: block; position: absolute; inset-block-start: 7px; inset-inline-start: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px;
-    border-radius: 9px; background: var(--accent); color: var(--on-accent); font: 700 11px/18px var(--ui); text-align: center; box-shadow: 0 0 0 2px var(--raised);
+    display: block; position: absolute; inset-block-start: 4px; inset-inline-start: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 8px; background: var(--accent); color: var(--on-accent); font: 700 10px/16px var(--ui); text-align: center; box-shadow: 0 0 0 2px var(--raised);
   }
   .tab-badge:empty { display: none; }
 
@@ -361,7 +422,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   #new-form { padding: 16px 18px 18px; gap: 14px; }
   #new-form label { font-size: 13px; }
   #new-form input, #new-form textarea { font-size: 16px; padding: 11px 12px; border-radius: 10px; } /* 16px: no zoom on focus */
-  #new-form .row-actions button { flex: 1; min-height: 48px; }
+  #new-form .row-actions button:not(.clip) { flex: 1; min-height: 48px; }
   .settings-body { padding: 16px 18px 20px; font-size: 14px; }
 
   /* Tapped: the stub unfolds into the whole receipt, its chat and a text box, in place */
@@ -384,12 +445,20 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   .ticket.expanded .note.agent { padding-inline-start: 11px; }
   .ticket.expanded .note-text { margin-top: 4px; }
   .ticket.expanded .fold-toggle { min-height: 36px; padding: 4px 14px; font-size: 12px; }
-  :is(#tray, #plane) .ticket.expanded .composer { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; scroll-margin-bottom: 16px; }
+  :is(#tray, #plane) .ticket.expanded .composer { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 8px; margin-top: 16px; scroll-margin-bottom: 8px; }
+  .ticket.expanded .composer textarea { grid-column: 2; }
+  .ticket.expanded .clip { width: 44px; min-width: 44px; min-height: 44px; border-radius: 10px; }
+  .ticket.expanded .pending button { min-width: 36px; min-height: 36px; }
+  .ticket.expanded .thumb { width: 120px; height: 120px; }
+  .ticket.expanded .attachments .thumb:only-child { width: auto; height: auto; }
+  .ticket.expanded .attachments .thumb:only-child img { max-height: 280px; }
+  .ticket.expanded .file-chip { min-height: 44px; padding: 0 12px; font-size: 13px; }
   .ticket.expanded .composer textarea {
     flex: 1; min-height: 44px; max-height: 160px; resize: none; padding: 10px 12px; border-radius: 10px; font: 16px/1.4 var(--ui); /* 16px: no zoom on focus */
   }
-  .ticket.expanded .composer button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 650; }
-  .ticket.expanded .composer button:disabled { opacity: .35; }
+  .ticket.expanded .composer button[type="submit"] { min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 650; }
+  .ticket.expanded .composer button[type="submit"]:disabled { opacity: .35; }
+  #new-form .clip { width: 48px; min-width: 48px; min-height: 48px; }
   .composer .more { display: none; }
 
   /* Long press: the ticket's menu, from the bottom */
@@ -407,6 +476,15 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 }
 @media (min-width: 701px) {
   .head { touch-action: none; } /* drag a ticket by its head on a touch screen; phones scroll instead */
+}
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes toast-up { from { opacity: 0; transform: translate(-50%, 14px); } }
+#toast:popover-open, #toast.shown { animation: toast-up .2s cubic-bezier(.2,.7,.3,1); }
+dialog#lightbox[open] { animation: fade-in .16s ease-out; }
+@media (max-width: 700px) {
+  dialog[open]:not(#lightbox) { animation: sheet-up .24s cubic-bezier(.2,.7,.3,1); }
+  dialog[open]::backdrop { animation: fade-in .24s ease-out; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -485,8 +563,9 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     <label>To agent<input id="new-to" list="new-senders" required autocomplete="off" placeholder="clinic-main"></label>
     <datalist id="new-senders"></datalist>
     <label>Title<input id="new-ticket-title" dir="auto" required autocomplete="off"></label>
-    <label>Message<textarea id="new-text" dir="auto" required placeholder="Enter sends, Shift+Enter is a new line"></textarea></label>
-    <div class="row-actions"><button type="button" id="new-cancel">Cancel</button><button type="submit" class="primary" id="new-send">Send ticket</button></div>
+    <label>Message<textarea id="new-text" dir="auto" placeholder="Enter sends, Shift+Enter is a new line. Paste or drop files to attach them."></textarea></label>
+    <div class="pending-files" id="new-files"></div>
+    <div class="row-actions"><span id="new-clip-slot"></span><span class="spacer"></span><button type="button" id="new-cancel">Cancel</button><button type="submit" class="primary" id="new-send">Send ticket</button></div>
   </form>
 </dialog>
 
@@ -506,6 +585,11 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
       <div class="settings-row"><button id="sign-out" type="button" class="danger">Sign out</button></div>
     </div>
   </div>
+</dialog>
+
+<dialog id="lightbox" aria-label="Attachment">
+  <div class="lightbox-bar"><span id="lightbox-name" dir="auto"></span><a id="lightbox-open" download>Download</a><button type="button" id="lightbox-close">Close</button></div>
+  <img id="lightbox-img" alt="">
 </dialog>
 
 <div id="drag-layer"></div>
@@ -917,31 +1001,36 @@ function build(t) {
   const area = autoDir(mk('textarea'));
   area.setAttribute('aria-label', `Comment on ticket ${number(t.id)}`);
   area.placeholder = 'Write to the agent…';
-  area.enterKeyHint = 'send';
+  area.enterKeyHint = coarse.matches ? 'enter' : 'send';
   const sendBtn = mk('button', '', 'Send');
   sendBtn.append(mk('span', 'more', ' comment'));
   sendBtn.setAttribute('aria-label', 'Send comment');
   sendBtn.type = 'submit';
   sendBtn.disabled = true;
-  area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim(); fitArea(area); });
+  const att = attacher(() => { sendBtn.disabled = !area.value.trim() && !att.files.length; });
+  pasteInto(area, att);
+  area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim() && !att.files.length; fitArea(area); });
   area.addEventListener('keydown', e => {
-    // Like the Claude CLI: Enter sends, Shift+Enter is a new line (not while a keyboard is still composing a letter)
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+    // Like the Claude CLI: Enter sends, Shift+Enter is a new line (not while a keyboard is still composing a letter;
+    // on a touch screen Enter is a new line and the Send button sends)
+    if (enterSends(e)) { e.preventDefault(); form.requestSubmit(); }
     if (e.key === 'Escape') { if (isPhone()) collapse(t.id); else closeComposer(el); e.stopPropagation(); }
   });
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const text = area.value.trim();
-    if (!text) return;
+    if (!text && !att.files.length) return;
     sendBtn.disabled = true;
     try {
-      apply(await send('POST', `/api/tickets/${t.id}/comments`, { text }));
+      const files = await uploadFiles(att.files);
+      apply(await send('POST', `/api/tickets/${t.id}/comments`, { text, files }));
       area.value = '';
+      att.clear();
       if (isPhone()) { fitArea(area); form.scrollIntoView({ block: 'nearest' }); } // the chat goes on: the box stays, the keyboard too
       else closeComposer(el);
     } catch { sendBtn.disabled = false; }
   });
-  form.append(area, sendBtn);
+  form.append(att.list, att.clip, att.input, area, sendBtn);
   paper.append(form);
 
   const actions = mk('div', 'actions');
@@ -956,6 +1045,17 @@ function build(t) {
     beginLongPress(e, el, () => ticketMenu(t.id));
   });
   el.addEventListener('focusin', () => { if (!isPhone()) markRead(t.id); });
+  // Files dropped on a ticket go into its text box
+  el.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('drop-hover'); });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-hover'); });
+  el.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.remove('drop-hover');
+    if (isPhone()) setExpanded(t.id); else toggleComposer(el, true);
+    att.add([...e.dataTransfer.files]);
+  });
   el.addEventListener('click', e => {
     if (!isPhone() || e.target.closest('button, textarea, a') || Date.now() - swipedAt < 500 || Date.now() - pressedAt < 700) return;
     tapTicket(e, el);
@@ -965,6 +1065,130 @@ function build(t) {
   els.set(t.id, el);
   return el;
 }
+// ── Attachments ──────────────────────────────────────────────────────
+const MAX_FILE = 20 * 1024 * 1024, MAX_FILES = 10;
+const CLIP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.4 19a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-7.9 7.9a1.7 1.7 0 0 1-2.4-2.4L15 6.8"/></svg>';
+const FILE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>';
+function fmtSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+// Enter sends on a keyboard; a touch screen's keyboard has no Shift+Enter, so there Enter is a new line and Send sends
+const enterSends = e => e.key === 'Enter' && !e.shiftKey && !e.isComposing && !coarse.matches;
+async function uploadFiles(files) {
+  if (!files.length) return [];
+  const data = new FormData();
+  for (const f of files) data.append('file', f, f.name);
+  try {
+    const res = await fetch('/api/uploads', { method: 'POST', body: data });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return (await res.json()).map(f => f.id);
+  } catch (e) {
+    toast('Could not attach: ' + e.message);
+    throw e;
+  }
+}
+// The files waiting in a text box: a paperclip, a hidden picker, chips with a remove button
+function attacher(onChange) {
+  const files = [], urls = new Map();
+  const list = mk('div', 'pending-files');
+  const input = mk('input');
+  input.type = 'file'; input.multiple = true; input.hidden = true;
+  const clip = mk('button', 'clip');
+  clip.type = 'button';
+  clip.innerHTML = CLIP_SVG;
+  clip.setAttribute('aria-label', 'Attach files');
+  clip.title = 'Attach files (you can also drop or paste them)';
+  clip.addEventListener('click', e => { e.stopPropagation(); input.click(); });
+  input.addEventListener('change', () => { add([...input.files]); input.value = ''; });
+  function draw() {
+    list.replaceChildren(...files.map((f, i) => {
+      const chip = mk('span', 'pending');
+      if (f.type.startsWith('image/')) {
+        if (!urls.has(f)) urls.set(f, URL.createObjectURL(f));
+        const img = mk('img'); img.src = urls.get(f); img.alt = ''; chip.append(img);
+      } else chip.insertAdjacentHTML('beforeend', FILE_SVG);
+      const remove = button('×', () => { files.splice(i, 1); draw(); });
+      remove.setAttribute('aria-label', `Remove ${f.name}`);
+      chip.append(autoDir(mk('span', 'file-name', f.name)), mk('span', 'file-size', fmtSize(f.size)), remove);
+      return chip;
+    }));
+    for (const [f, url] of urls) if (!files.includes(f)) { URL.revokeObjectURL(url); urls.delete(f); }
+    onChange();
+  }
+  function add(more) {
+    for (let f of more) {
+      if (f.size > MAX_FILE) { toast(`${f.name} is over 20 MB`); continue; }
+      if (!f.size) continue;
+      if (files.length >= MAX_FILES) { toast(`At most ${MAX_FILES} files at once`); break; }
+      // A pasted screenshot is called image.png: give it a name you can tell apart
+      if (/^image\.(png|jpe?g|gif|webp)$/i.test(f.name) || !f.name) {
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+        f = new File([f], `pasted-${stamp}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type });
+      }
+      files.push(f);
+    }
+    draw();
+  }
+  return { files, list, clip, input, add, clear() { files.length = 0; draw(); } };
+}
+function pasteInto(area, att) {
+  area.addEventListener('paste', e => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (!files.length) return;
+    att.add(files);
+    if (!e.clipboardData.getData('text')) e.preventDefault();
+  });
+}
+function attachments(files) {
+  const box = mk('div', 'attachments');
+  for (const f of files) {
+    if (f.image) {
+      const b = mk('button', 'thumb');
+      b.type = 'button';
+      b.dataset.full = f.url;
+      b.dataset.name = f.name;
+      b.setAttribute('aria-label', `Open ${f.name}`);
+      const img = mk('img');
+      img.src = f.url; img.alt = f.name; img.loading = 'lazy'; img.decoding = 'async';
+      b.append(img);
+      box.append(b);
+    } else {
+      const a = mk('a', 'file-chip');
+      a.href = f.url;
+      a.download = f.name;
+      a.title = `Download ${f.name}`;
+      a.insertAdjacentHTML('beforeend', FILE_SVG);
+      a.append(autoDir(mk('span', 'file-name', f.name)), mk('span', 'file-size', fmtSize(f.size)));
+      box.append(a);
+    }
+  }
+  return box;
+}
+function openLightbox(url, name) {
+  $('#lightbox-img').src = url;
+  $('#lightbox-img').alt = name;
+  $('#lightbox-name').textContent = name;
+  $('#lightbox-open').href = url;
+  $('#lightbox-open').download = name;
+  $('#lightbox').showModal();
+}
+$('#lightbox-close').addEventListener('click', () => $('#lightbox').close());
+$('#lightbox-img').addEventListener('click', () => $('#lightbox').close());
+$('#lightbox').addEventListener('close', () => { $('#lightbox-img').removeAttribute('src'); });
+// Delegated, so thumbnails work wherever the chat is drawn
+document.addEventListener('click', e => {
+  const b = e.target.closest('.thumb');
+  if (!b) return;
+  e.stopPropagation();
+  openLightbox(b.dataset.full, b.dataset.name);
+}, true);
+// A file dropped anywhere else must not replace the page
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (hasFiles(e)) e.preventDefault(); });
+
 // Folded chats: per ticket, remembered on this browser
 const folded = new Set(JSON.parse(store.get('td-folded') || '[]'));
 function setFolded(id, fold) {
@@ -1068,7 +1292,8 @@ function drawThread(el, t) {
     if (c.author === 'owner') meta.append(writer(c), ` ${fmtTime(c.createdAt)}${status}`);
     else meta.append(agentWriter(t.from), ` ${fmtTime(c.createdAt)}`);
     note.append(meta);
-    note.append(md(c.text, 'note-text'));
+    if (c.text) note.append(md(c.text, 'note-text'));
+    if (c.files?.length) note.append(attachments(c.files));
     return note;
   });
   const fold = folded.has(t.id);
@@ -1103,7 +1328,7 @@ function closeOthers(except) {
   if (isPhone()) return; // a phone's unfolded ticket folds by a tap on it
   for (const el of els.values()) {
     if (el === except || !el.classList.contains('open')) continue;
-    if (!el.querySelector('textarea').value.trim()) closeComposer(el);
+    if (!el.querySelector('textarea').value.trim() && !el.querySelector('.pending')) closeComposer(el);
   }
 }
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.ticket')) closeOthers(null); });
@@ -1231,12 +1456,18 @@ function settle(id) {
 }
 function undoTo(id, state) {
   // The phone's Undo: put it back where it was (the desk keeps its spot on the server)
-  return { label: 'Undo', run: () => { const t = tickets.get(id); if (t && t.state !== state) move(t, { state }); } };
+  return { label: 'Undo', run: () => {
+    const t = tickets.get(id);
+    if (!t || t.state === state) return;
+    const list = state === 'tray' ? tray : state === 'desk' ? plane : null;
+    flip(list, () => move(t, { state }));
+  } };
 }
-function keepOnDesk(id) {
+function keepOnDesk(id, opts = {}) {
   markRead(id);
   play('land');
-  move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true });
+  if (isPhone()) leaveList(id, () => move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true }), opts);
+  else move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true });
   settle(id);
   const el = els.get(id);
   if (isPhone()) toast(`${number(id)} kept on the desk`, undoTo(id, 'tray'));
@@ -1247,8 +1478,11 @@ function toTrash(id, options = {}) {
   markRead(id);
   play('crumple');
   play('drop', { delay: 0.24 });
-  if (el && !options.noToss) toss(el);
-  move(tickets.get(id), { state: 'trash' });
+  if (isPhone()) leaveList(id, () => move(tickets.get(id), { state: 'trash' }), options);
+  else {
+    if (el && !options.noToss) toss(el);
+    move(tickets.get(id), { state: 'trash' });
+  }
   if (isPhone()) toast(`${number(id)} moved to the trash`, undoTo(id, was));
 }
 function toss(el) {
@@ -1465,9 +1699,9 @@ function beginSwipe(e, el) {
     if (!action) { paper.style.transform = ''; setTimeout(reset, 200); return; }
     paper.style.transform = `translateX(${action === 'keep' ? width * 1.1 : -width * 1.1}px)`;
     setTimeout(() => {
-      reset();
-      if (!tickets.has(id)) return;
-      if (action === 'keep') keepOnDesk(id); else toTrash(id, { noToss: true });
+      if (!tickets.has(id)) { reset(); return; }
+      if (action === 'keep') keepOnDesk(id, { swiped: true, after: reset });
+      else toTrash(id, { noToss: true, swiped: true, after: reset });
     }, calm ? 0 : 180);
   };
   const onCancel = ev => { if (ev.pointerId !== e.pointerId) return; stop(); reset(); };
@@ -1513,31 +1747,78 @@ addEventListener('keydown', e => { if (e.key === 'Escape') $('#trash-panel').cla
 // ── An open ticket on a phone: actions at the bottom ─────────────────
 // ── A ticket on a phone: tap unfolds the whole receipt in place, with its chat and a text box ──
 let expandedId = null;
+const EASE = 'cubic-bezier(.2,.7,.3,1)';
+const barBottom = () => $('.bar').getBoundingClientRect().bottom;
+function morph(el, change) {
+  // The receipt grows or shrinks to its new length (its saw edge rides along), instead of jumping
+  const paper = el.querySelector('.paper');
+  if (calm || !paper || !el.offsetParent) { change(); return; }
+  const h0 = paper.offsetHeight;
+  change();
+  const h1 = paper.offsetHeight;
+  if (Math.abs(h1 - h0) < 2) return;
+  paper.style.overflow = 'hidden';
+  paper.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 220, easing: EASE })
+    .finished.catch(() => {}).then(() => { paper.style.overflow = ''; });
+}
+function fold(el) {
+  el.classList.remove('expanded');
+  el.querySelector('.composer').hidden = true;
+  el.querySelector('textarea').blur();
+}
 function setExpanded(id) {
+  const el = els.get(id);
+  if (!el) return;
+  // The tapped ticket stays where it is: another one folding above it doesn't move it
+  const before = el.getBoundingClientRect().top;
   if (expandedId !== null && expandedId !== id) {
     const old = els.get(expandedId);
-    if (old) { old.classList.remove('expanded'); old.querySelector('.composer').hidden = true; old.querySelector('textarea').blur(); }
+    if (old) fold(old);
+    const shift = el.getBoundingClientRect().top - before;
+    if (Math.abs(shift) > 1) scrollBy(0, shift);
   }
   expandedId = id;
-  const el = els.get(id);
-  if (!el) { expandedId = null; return; }
-  el.classList.add('expanded');
-  el.querySelector('.composer').hidden = false;
-  fitArea(el.querySelector('textarea'));
+  morph(el, () => {
+    el.classList.add('expanded');
+    el.querySelector('.composer').hidden = false;
+    fitArea(el.querySelector('textarea'));
+  });
   markRead(id);
-  // Keep the top of the unfolded receipt in view, under the header
-  const top = el.getBoundingClientRect().top, bar = $('.bar').getBoundingClientRect().bottom;
-  if (top < bar + 8 || top > innerHeight * 0.6) scrollBy({ top: top - bar - 12, behavior: calm ? 'auto' : 'smooth' });
+  // Only if its top is out of sight: bring it gently under the header
+  const top = el.getBoundingClientRect().top, bar = barBottom();
+  if (top < bar || top > innerHeight - 140) scrollBy({ top: top - bar - 12, behavior: calm ? 'auto' : 'smooth' });
 }
 function collapse(id) {
   const el = els.get(id);
   if (expandedId === id) expandedId = null;
   if (!el) return;
-  el.classList.remove('expanded');
-  el.querySelector('.composer').hidden = true;
-  el.querySelector('textarea').blur();
-  const top = el.getBoundingClientRect().top, bar = $('.bar').getBoundingClientRect().bottom;
-  if (top < bar) scrollBy({ top: top - bar - 12 });
+  const top = el.getBoundingClientRect().top, bar = barBottom();
+  if (top < bar) scrollBy(0, top - bar - 12); // its top back in sight first, then it folds up under your eyes
+  morph(el, () => fold(el));
+}
+function flip(container, change) {
+  // The other stubs close the gap (or make room) smoothly; one that arrives fades in
+  if (calm || !isPhone() || !container || !container.offsetParent) { change(); return; }
+  const kids = [...container.children].filter(c => c.classList.contains('ticket'));
+  const before = new Map(kids.map(k => [k, k.getBoundingClientRect().top]));
+  change();
+  for (const k of [...container.children].filter(c => c.classList.contains('ticket'))) {
+    if (!before.has(k)) { k.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE }); continue; }
+    const d = before.get(k) - k.getBoundingClientRect().top;
+    if (Math.abs(d) > 1) k.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 240, easing: EASE });
+  }
+}
+function leaveList(id, run, opts = {}) {
+  // A stub that leaves the list (kept, trashed, back to the tray) fades and shrinks, then the rest close up
+  const el = els.get(id);
+  if (!isPhone() || calm || !el || !el.offsetParent) { run(); opts.after?.(); return; }
+  const container = el.parentElement;
+  const out = opts.swiped ? null : el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 170, easing: 'ease-in', fill: 'forwards' });
+  (out ? out.finished.catch(() => {}) : Promise.resolve()).then(() => {
+    flip(container, run);
+    out?.cancel();
+    opts.after?.();
+  });
 }
 function tapTicket(e, el) {
   const id = Number(el.dataset.id);
@@ -1563,6 +1844,29 @@ if (window.visualViewport) {
   };
   visualViewport.addEventListener('resize', fit);
   fit();
+}
+
+// Typing on a phone: while a text box has the keyboard up, the bottom tabs hide. Focus says a box is in use;
+// the visible screen getting shorter or taller says the keyboard came or went (Android's back key closes it
+// without leaving the box).
+{
+  const textField = el => !!el?.matches?.('textarea, input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])');
+  const vv = window.visualViewport;
+  let tallest = vv ? vv.height : innerHeight, squeezed = false, leaveTimer = null;
+  const set = on => document.body.classList.toggle('typing', on && isPhone());
+  document.addEventListener('focusin', e => { if (textField(e.target)) { clearTimeout(leaveTimer); set(true); } });
+  document.addEventListener('focusout', e => {
+    if (!textField(e.target)) return;
+    // Moving from one box to the next keeps it; a blur that lands nowhere brings the tabs back
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => { if (!textField(document.activeElement)) set(false); }, 120);
+  });
+  if (vv) vv.addEventListener('resize', () => {
+    if (!textField(document.activeElement)) { tallest = Math.max(tallest, vv.height); squeezed = false; return; }
+    if (vv.height < tallest * 0.8) { squeezed = true; set(true); }
+    else if (squeezed) { squeezed = false; set(false); } // the keyboard went down, the box still focused
+  });
+  addEventListener('orientationchange', () => { tallest = 0; setTimeout(() => { tallest = vv ? vv.height : innerHeight; }, 400); });
 }
 
 // ── Long press (phone): a menu of what can be done with it ──
@@ -1611,7 +1915,7 @@ function ticketMenu(id) {
   if (!t) return;
   const items = [];
   if (t.state === 'tray') items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
-  if (t.state === 'desk') items.push({ label: 'Back to tray', run: () => { move(tickets.get(id), { state: 'tray' }); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
+  if (t.state === 'desk') items.push({ label: 'Back to tray', run: () => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
   if (t.comments.length) items.push({ label: folded.has(id) ? `Show chat (${t.comments.length})` : 'Hide chat', run: () => setFolded(id, !folded.has(id)) });
   items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}${t.from ? '  ·  ' + t.from : ''}`, items);
@@ -1640,15 +1944,30 @@ $('#new-btn').addEventListener('click', openNewTicket);
 $('#new-close').addEventListener('click', closeNewTicket);
 $('#new-cancel').addEventListener('click', closeNewTicket);
 $('#new-text').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#new-form').requestSubmit(); }
+  if (enterSends(e)) { e.preventDefault(); $('#new-form').requestSubmit(); }
 });
+const newAtt = attacher(() => {});
+$('#new-files').replaceWith(newAtt.list);
+newAtt.list.id = 'new-files';
+$('#new-clip-slot').replaceWith(newAtt.clip, newAtt.input);
+pasteInto($('#new-text'), newAtt);
+if (coarse.matches) { $('#new-text').placeholder = 'What should the agent do?'; $('#new-text').enterKeyHint = 'enter'; }
+{
+  const box = $('#new-ticket');
+  box.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); box.classList.add('drop-hover'); });
+  box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop-hover'); });
+  box.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); box.classList.remove('drop-hover'); newAtt.add([...e.dataTransfer.files]); });
+}
 $('#new-form').addEventListener('submit', async e => {
   e.preventDefault();
   const to = $('#new-to').value.trim(), title = $('#new-ticket-title').value.trim(), text = $('#new-text').value.trim();
-  if (!to || !title || !text) return;
+  if (!to || !title) return;
+  if (!text && !newAtt.files.length) { toast('Write a message or attach a file'); $('#new-text').focus(); return; }
   $('#new-send').disabled = true;
   try {
-    const t = await send('POST', '/api/tickets/open', { to, title, text, ...freeSpot() });
+    const files = await uploadFiles(newAtt.files);
+    const t = await send('POST', '/api/tickets/open', { to, title, text, files, ...freeSpot() });
+    newAtt.clear();
     store.set('td-last-to', to);
     apply(t);
     markSeen(t.id);
@@ -1730,7 +2049,7 @@ function setLive(live, why) {
   $('#dot').title = live ? 'Connected: tickets arrive as they print' : why;
 }
 const PAGE_VERSION = '__PAGE_VERSION__';
-const writing = () => [...document.querySelectorAll('textarea, #new-ticket-title')].some(f => f.value.trim()) || $('#new-ticket').open;
+const writing = () => [...document.querySelectorAll('textarea, #new-ticket-title')].some(f => f.value.trim()) || $('#new-ticket').open || !!document.querySelector('.pending');
 function connect() {
   clearTimeout(retry);
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);

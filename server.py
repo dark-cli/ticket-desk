@@ -7,7 +7,11 @@ import json
 import logging
 import math
 import os
+import re
+import shutil
 import sqlite3
+import unicodedata
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +26,11 @@ DATA = Path(os.environ.get("TICKET_DESK_DATA", ROOT / "data"))
 KINDS = {"URGENT", "ASK", "DONE", "FYI"}
 STATES = {"tray", "desk", "trash"}
 MAX_BODY = 1024 * 1024
+MAX_FILE = 20 * 1024 * 1024    # each attachment
+MAX_FILES = 10                 # per upload, and per comment
+PENDING_HOURS = 24             # an upload no comment took is removed after this
+# Shown in the page; anything else (svg and html too) is only ever served as a download
+IMAGE_TYPES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "image/gif": b"GIF8", "image/webp": None}
 LONG_POLL_MAX = 60
 HEARTBEAT_SECONDS = 20  # protocol pings: a peer that stops answering is closed
 APP_PING_SECONDS = 10   # a message the page can see, so the page can tell a dead socket too
@@ -51,6 +60,17 @@ CREATE TABLE IF NOT EXISTS comments (
   handled INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS comments_ticket ON comments(ticket_id);
+CREATE TABLE IF NOT EXISTS files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER REFERENCES tickets(id) ON DELETE CASCADE,
+  comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS files_comment ON files(comment_id);
 """
 
 
@@ -66,10 +86,48 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def clean_text(value, what):
-    if not isinstance(value, str) or not value.strip():
+def clean_text(value, what, empty_ok=False):
+    if value is None and empty_ok:
+        return ""
+    if not isinstance(value, str) or not (value.strip() or empty_ok):
         raise BadRequest(f"{what} must be non-empty text")
     return value.strip()
+
+
+def file_ids(body):
+    """The uploads a comment, reply or new ticket takes: a list of ids from POST /api/uploads."""
+    ids = body.get("files") or []
+    if not isinstance(ids, list) or len(ids) > MAX_FILES or \
+            not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise BadRequest(f"files must be a list of at most {MAX_FILES} upload ids")
+    return list(dict.fromkeys(ids))
+
+
+def display_name(raw):
+    """The name shown: the original's last part, without control characters, not too long."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if unicodedata.category(ch)[0] != "C").strip()
+    return name[:120] or "file"
+
+
+def disk_name(name):
+    """A name safe on any disk: letters, digits, dot, dash and underscore; never hidden, never a path."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", ascii_name).strip("._-") or "file"
+    stem, dot, ext = safe.rpartition(".")
+    if dot and stem:
+        return f"{stem[:80]}.{ext[:10]}"
+    return safe[:90]
+
+
+def sniff_type(head):
+    """An image type only when the bytes say so; anything else is a plain download."""
+    for kind, magic in IMAGE_TYPES.items():
+        if magic and head.startswith(magic):
+            return kind
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return "application/octet-stream"
 
 
 class Desk:
@@ -97,12 +155,69 @@ class Desk:
         return {"person": person["id"], "name": person["name"], "byOwner": bool(person.get("owner"))}
 
     def _comments(self, ticket_id):
-        rows = self.db.execute("SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,))
+        rows = self.db.execute("SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,)).fetchall()
+        files = {}
+        for f in self.db.execute("SELECT * FROM files WHERE ticket_id = ? AND comment_id IS NOT NULL ORDER BY id", (ticket_id,)):
+            files.setdefault(f["comment_id"], []).append(self._file(f))
         return [
             {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"]),
+             "files": files.get(c["id"], []),
              **(self._who(c["person"]) if c["author"] == "owner" else {})}
             for c in rows
         ]
+
+    @staticmethod
+    def _file(f):
+        # path: under the data folder, so the ticket command on this machine can open it in place
+        return {"id": f["id"], "name": f["name"], "type": f["type"], "size": f["size"],
+                "image": f["type"] in IMAGE_TYPES, "url": f"/api/files/{f['id']}", "path": f["path"]}
+
+    # ── Attachments: uploaded first (POST /api/uploads), then taken by a comment ──
+    def add_upload(self, name, kind, size, temp):
+        """A finished upload, still pending in files/pending/<id>-<safe name> until a comment takes it."""
+        with self.db:
+            cur = self.db.execute(
+                "INSERT INTO files (name, type, size, path, created_at) VALUES (?,?,?,'',?)", (name, kind, size, now()))
+            rel = f"files/pending/{cur.lastrowid}-{disk_name(name)}"
+            os.replace(temp, DATA / rel)
+            self.db.execute("UPDATE files SET path = ? WHERE id = ?", (rel, cur.lastrowid))
+        return self._file(self.db.execute("SELECT * FROM files WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+    def _check_uploads(self, ids):
+        if not ids:
+            return []
+        marks = ",".join("?" * len(ids))
+        found = self.db.execute(f"SELECT * FROM files WHERE id IN ({marks}) AND comment_id IS NULL", ids).fetchall()
+        if len(found) != len(ids):
+            raise BadRequest("an attachment is unknown or already sent: add it again")
+        return found
+
+    def _attach(self, rows, ticket_id, comment_id):
+        """Moves pending uploads into files/<ticket>/ and links them to the comment (in the caller's transaction)."""
+        for f in rows:
+            rel = f"files/{ticket_id}/{Path(f['path']).name}"
+            (DATA / rel).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(DATA / f["path"], DATA / rel)
+            self.db.execute("UPDATE files SET ticket_id = ?, comment_id = ?, path = ? WHERE id = ?",
+                            (ticket_id, comment_id, rel, f["id"]))
+
+    def file(self, file_id):
+        row = self.db.execute("SELECT * FROM files WHERE id = ? AND comment_id IS NOT NULL", (file_id,)).fetchone()
+        if row is None or not (DATA / row["path"]).is_file():
+            raise NotFound(f"no file {file_id}")
+        return row
+
+    def sweep_pending(self):
+        """Uploads nobody sent within a day: their rows and files go."""
+        cutoff = datetime.now(timezone.utc).timestamp() - PENDING_HOURS * 3600
+        for f in self.db.execute("SELECT * FROM files WHERE comment_id IS NULL").fetchall():
+            if datetime.fromisoformat(f["created_at"]).timestamp() < cutoff:
+                if f["path"]:
+                    (DATA / f["path"]).unlink(missing_ok=True)
+                with self.db:
+                    self.db.execute("DELETE FROM files WHERE id = ?", (f["id"],))
+        for stray in (DATA / "files" / "pending").glob(".upload-*"):
+            stray.unlink(missing_ok=True)
 
     def _shape(self, row):
         return {
@@ -145,7 +260,8 @@ class Desk:
         """A ticket the owner opens for an agent: on his desk at once, his message its first comment."""
         to = clean_text(body.get("to"), "to")
         title = clean_text(body.get("title"), "title")
-        text = clean_text(body.get("text"), "message")
+        uploads = self._check_uploads(file_ids(body))
+        text = clean_text(body.get("text"), "message", empty_ok=bool(uploads))
         x, y = body.get("x"), body.get("y")
         for value in (x, y):
             if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
@@ -157,10 +273,11 @@ class Desk:
                 " VALUES ('OWNER',?,'[]',?,?,'desk',?,?,?,?)",
                 (title, to, now(), x, y, z, person),
             )
-            self.db.execute(
+            note = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
                 (cur.lastrowid, text, now(), person),
             )
+            self._attach(uploads, cur.lastrowid, note.lastrowid)
         return self.get(cur.lastrowid)
 
     def senders(self):
@@ -202,15 +319,18 @@ class Desk:
         self.get(ticket_id)
         with self.db:
             self.db.execute("DELETE FROM tickets WHERE id = ?", (ticket_id,))
+        shutil.rmtree(DATA / "files" / str(ticket_id), ignore_errors=True)  # its attachments go with it
 
-    def comment(self, ticket_id, text, person=None):
-        text = clean_text(text, "comment")
+    def comment(self, ticket_id, body, person=None):
         self.get(ticket_id)
+        uploads = self._check_uploads(file_ids(body))
+        text = clean_text(body.get("text"), "comment", empty_ok=bool(uploads))
         with self.db:
-            self.db.execute(
+            cur = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
                 (ticket_id, text, now(), person),
             )
+            self._attach(uploads, ticket_id, cur.lastrowid)
         return self.get(ticket_id)
 
     def mark_handled(self, ticket_id):
@@ -222,14 +342,17 @@ class Desk:
             )
         return self.get(ticket_id)
 
-    def reply(self, ticket_id, text):
-        text = clean_text(text, "reply")
+    def reply(self, ticket_id, body):
+        self.get(ticket_id)
+        uploads = self._check_uploads(file_ids(body))
+        text = clean_text(body.get("text"), "reply", empty_ok=bool(uploads))
         self.mark_handled(ticket_id)
         with self.db:
-            self.db.execute(
+            cur = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, handled) VALUES (?,'agent',?,?,1)",
                 (ticket_id, text, now()),
             )
+            self._attach(uploads, ticket_id, cur.lastrowid)
         return self.get(ticket_id)
 
     def inbox(self, sender=None):
@@ -480,7 +603,9 @@ async def guard(request, handler):
     if origin is not None and origin not in allowed_origins() and (request.method != "GET" or request.path == "/ws"):
         log.warning("refused %s %s from origin %s", request.method, request.path, origin)
         return json_response({"error": "this request can only come from the desk or the ticket command"}, 403)
-    if request.method in ("POST", "PATCH", "DELETE") and request.content_type != "application/json":
+    # JSON only (a plain form from another site can't send it); files come as multipart, to the upload route alone
+    uploading = request.method == "POST" and request.path == "/api/uploads" and request.content_type == "multipart/form-data"
+    if request.method in ("POST", "PATCH", "DELETE") and request.content_type != "application/json" and not uploading:
         return json_response({"error": "this request can only come from the desk or the ticket command"}, 403)
     try:
         return await handler(request)
@@ -511,7 +636,7 @@ async def index(request):
     return web.Response(body=page, content_type="text/html", charset="utf-8", headers={
         "Cache-Control": "no-cache",
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-        "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "connect-src 'self'; img-src data: blob: 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     })
 
 
@@ -620,16 +745,72 @@ async def remove(request):
 
 
 async def comment(request):
-    ticket = desk.comment(ticket_id(request), (await read_json(request)).get("text"), request.get("person"))
+    ticket = desk.comment(ticket_id(request), await read_json(request), request.get("person"))
     hub.comment_arrived()
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
 
 async def reply(request):
-    ticket = desk.reply(ticket_id(request), (await read_json(request)).get("text"))
+    ticket = desk.reply(ticket_id(request), await read_json(request))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
+
+
+async def upload(request):
+    """Files for a comment, a reply or a new ticket: multipart, each part a file, at most MAX_FILE each.
+    Answers their ids; the comment that sends them takes them (JSON "files": [ids])."""
+    reader = await request.multipart()
+    stored, temps = [], []
+    pending = DATA / "files" / "pending"
+    pending.mkdir(parents=True, exist_ok=True)
+    try:
+        while (part := await reader.next()) is not None:
+            if not getattr(part, "filename", None):
+                await part.release()
+                continue
+            if len(temps) >= MAX_FILES:
+                raise BadRequest(f"at most {MAX_FILES} files at once")
+            name = display_name(part.filename)
+            temp = pending / f".upload-{os.getpid()}-{id(request)}-{len(temps)}"
+            temps.append((temp, name))
+            size, head = 0, b""
+            with open(temp, "wb") as out:
+                while chunk := await part.read_chunk(256 * 1024):
+                    size += len(chunk)
+                    if size > MAX_FILE:
+                        raise BadRequest(f"{name} is over {MAX_FILE // (1024 * 1024)} MB")
+                    if len(head) < 16:
+                        head += chunk[:16 - len(head)]
+                    out.write(chunk)
+            if not size:
+                raise BadRequest(f"{name} is empty")
+        if not temps:
+            raise BadRequest("no files in the upload")
+        # All arrived whole: only now do they become uploads
+        for temp, name in temps:
+            with open(temp, "rb") as f:
+                head = f.read(16)
+            stored.append(desk.add_upload(name, sniff_type(head), temp.stat().st_size, temp))
+    finally:
+        for temp, _ in temps:
+            temp.unlink(missing_ok=True)
+    log.info("uploaded %d file(s)", len(stored))
+    return json_response(stored, 201)
+
+
+async def get_file(request):
+    """An attachment, behind the same login. Images show in the page; everything else only downloads."""
+    row = desk.file(int(request.match_info["id"]))
+    image = row["type"] in IMAGE_TYPES
+    disposition = "inline" if image else "attachment"
+    return web.FileResponse(DATA / row["path"], headers={
+        "Content-Type": row["type"] if image else "application/octet-stream",
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{urllib.parse.quote(row['name'])}",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, max-age=31536000, immutable",
+    })
 
 
 async def ack(request):
@@ -667,6 +848,8 @@ def make_app():
         web.post(r"/api/tickets/{id:\d+}/comments", comment),
         web.post(r"/api/tickets/{id:\d+}/reply", reply),
         web.post(r"/api/tickets/{id:\d+}/ack", ack),
+        web.post("/api/uploads", upload),
+        web.get(r"/api/files/{id:\d+}", get_file),
     ])
     return app
 
@@ -682,6 +865,7 @@ def main():
                       for name in ("marked.min.js", "purify.min.js"))
     page = page.replace(b"<!--VENDOR-->", vendor, 1)
     desk = Desk(DATA / "desk.sqlite3")
+    desk.sweep_pending()
     log.info("Ticket Desk on http://%s:%d", HOST, PORT)
     web.run_app(make_app(), host=HOST, port=PORT, access_log=None, print=None, shutdown_timeout=1)
 

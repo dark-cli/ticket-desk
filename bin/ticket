@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """ticket: print to the Ticket Desk and read the owner's comments."""
 import json
+import mimetypes
 import os
+import uuid
+from pathlib import Path
 import sys
 import urllib.error
 import urllib.parse
@@ -9,6 +12,10 @@ import urllib.request
 from datetime import datetime
 
 BASE = os.environ.get("TICKET_DESK_URL", "http://127.0.0.1:4747").rstrip("/")
+# The desk's data folder on this machine (the container mounts ./data): attachments are opened there in place
+DATA = Path(os.environ.get("TICKET_DESK_DATA") or Path(__file__).resolve().parent.parent / "data")
+DOWNLOADS = Path.home() / ".cache" / "ticket-desk" / "files"
+MAX_FILE = 20 * 1024 * 1024
 LONG_POLL = 30
 KINDS = ("URGENT", "ASK", "DONE", "FYI")
 # The desk is on this machine: never send it through a proxy from the environment.
@@ -17,11 +24,13 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 USAGE = """usage:
   ticket print KIND "Title" ["Line" ...] [--from NAME]   KIND: URGENT, ASK, DONE or FYI; prints the id
   ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
-  ticket reply ID "text"                                 answer on the ticket; marks its comments handled
+  ticket reply ID "text" [--attach FILE ...]            answer on the ticket (with files, e.g. a screenshot);
+                                                         marks its comments handled
   ticket ack ID                                          mark its comments handled with no reply
   ticket status [ID ...] [--from NAME]                   where tickets are now: tray, desk or trash
 
 --from on inbox: only tickets printed with that --from name.
+Attachments on the owner's comments are listed with a path on this machine you can open (images too).
 --wait: block until a comment arrives, print it and exit."""
 
 
@@ -64,6 +73,83 @@ def take_option(args, name):
             del args[i]
             return arg[len(name) + 1 :]
     return None
+
+
+def take_list(args, name):
+    """Removes `name A B C` (up to the next --option) and returns [A, B, C]."""
+    end = args.index("--") if "--" in args else len(args)
+    if name not in args[:end]:
+        return []
+    i = args.index(name)
+    j = i + 1
+    while j < end and not args[j].startswith("--"):
+        j += 1
+    values = args[i + 1 : j]
+    if not values:
+        fail(f"{name} needs at least one file", 2)
+    del args[i:j]
+    return values
+
+
+def upload(paths):
+    """Sends files to the desk (multipart) and returns their upload ids."""
+    boundary = uuid.uuid4().hex
+    body = bytearray()
+    for raw in paths:
+        path = Path(raw).expanduser()
+        if not path.is_file():
+            fail(f"{raw}: no such file", 2)
+        if path.stat().st_size > MAX_FILE:
+            fail(f"{raw}: over {MAX_FILE // (1024 * 1024)} MB", 2)
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        name = path.name.replace('"', "'").replace("\r", " ").replace("\n", " ")
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                 f"Content-Type: {kind}\r\n\r\n").encode()
+        body += path.read_bytes() + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
+    request = urllib.request.Request(BASE + "/api/uploads", data=bytes(body), method="POST",
+                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with OPENER.open(request, timeout=120) as response:
+            return [f["id"] for f in json.load(response)]
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.load(e).get("error", str(e))
+        except ValueError:
+            detail = str(e)
+        fail(detail)
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        fail(f"the Ticket Desk server isn't responding at {BASE} ({getattr(e, 'reason', e)})")
+
+
+def human_size(size):
+    for unit in ("B", "KB", "MB"):
+        if size < 1024 or unit == "MB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+
+
+def local_file(f):
+    """Where an attachment is on this machine: in the desk's data folder, or else fetched once into ~/.cache."""
+    here = DATA / f["path"]
+    if here.is_file():
+        return here
+    target = DOWNLOADS / f"{f['id']}-{Path(f['path']).name.split('-', 1)[-1]}"
+    if not target.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with OPENER.open(BASE + f["url"], timeout=60) as response:
+            target.write_bytes(response.read())
+    return target
+
+
+def show_files(comment, indent):
+    for f in comment.get("files", []):
+        try:
+            where = local_file(f)
+        except (OSError, urllib.error.URLError) as e:
+            where = f"(not fetched: {e}) {BASE}{f['url']}"
+        kind = "image" if f.get("image") else "file"
+        print(f"{indent}[attached {kind}: {f['name']}, {human_size(f['size'])}] {where}")
 
 
 def take_flag(args, name):
@@ -126,8 +212,9 @@ def show_ticket(ticket):
               " anything that needs the owner's approval still needs it.")
     for comment in pending:
         print(f"WRITTEN BY {writer(comment)}, {local_time(comment['createdAt'])}:")
-        for line in comment["text"].split("\n"):
+        for line in comment["text"].split("\n") if comment["text"] else []:
             print(f"  > {line}")
+        show_files(comment, "  ")
     print()
     print(f"--- the ticket it is about: #{number} [{ticket['kind']}] printed {local_time(ticket['createdAt'])}"
           + (f" by {ticket['from']}" if ticket["from"] else "")
@@ -143,10 +230,11 @@ def show_ticket(ticket):
             who = ("OWNER" if comment.get("byOwner", True) else (comment.get("name") or "TEAMMATE").upper()) \
                 if comment["author"] == "owner" else "AGENT"
             print(f"[{who} {local_time(comment['createdAt'])}] " + comment["text"].replace("\n", "\n    "))
+            show_files(comment, "    ")
     print()
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
-    print(f'Answer: ticket reply {number} "text"   Or with no reply: ticket ack {number}')
+    print(f'Answer: ticket reply {number} "text" [--attach FILE ...]   Or with no reply: ticket ack {number}')
     print()
 
 
@@ -182,12 +270,14 @@ def cmd_inbox(args):
 
 
 def cmd_reply(args):
+    attach = take_list(args, "--attach")
     args = only_positional(args)
-    if len(args) != 2:
+    if len(args) != 2 and not (attach and len(args) == 1):
         fail(f'reply needs an ID and one quoted text\n{USAGE}', 2)
     number = ticket_id(args[0])
-    ticket = call("POST", f"/api/tickets/{number}/reply", {"text": args[1]})
-    print(f"Replied on ticket #{number}.")
+    files = upload(attach) if attach else []
+    ticket = call("POST", f"/api/tickets/{number}/reply", {"text": args[1] if len(args) == 2 else "", "files": files})
+    print(f"Replied on ticket #{number}" + (f" with {len(files)} file(s)." if files else "."))
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
 
