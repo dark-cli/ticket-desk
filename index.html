@@ -561,7 +561,6 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
   background: color-mix(in srgb, #0b8f8f 14%, transparent); color: #076c6c; font: 700 11.5px/1.35 var(--ui); overflow-wrap: anywhere;
 }
 .work-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #0b8f8f; animation: pulse 1.2s ease-in-out infinite; }
-.ticket.working .paper { box-shadow: inset 5px 0 0 var(--kind, transparent), inset 0 0 0 2px color-mix(in srgb, #0b8f8f 55%, transparent); }
 .ticket.expanded .work-strip, .ticket:not(.stub) .work-strip { margin: 0 0 12px; }
 /* What the person wrote before an agent rewrote it */
 .original-box { margin-top: var(--line-h, 12px); border: 1px dashed #c9c5bb; border-radius: 4px; padding: 4px 8px; font-size: .92em; color: var(--faded); }
@@ -720,6 +719,8 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 .assignee-tag .agent-avatar svg { width: 10px; height: 7px; }
 .ticket.mine-to-do .paper { box-shadow: inset 5px 0 0 var(--kind, transparent), inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 #group-form { display: grid; gap: 10px; padding: 14px; }
+dialog#menu.at-pointer { position: fixed; margin: 0; inset: auto; box-shadow: 0 10px 28px rgba(0,0,0,.22); }
+dialog#menu.at-pointer::backdrop { background: transparent; }
 .composer.no-reply { display: none !important; }
 #group-form input { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui); }
 #group-form .row-actions { justify-content: end; }
@@ -1429,6 +1430,7 @@ function build(t) {
   el.addEventListener('contextmenu', e => {
     if (isPhone() || e.target.closest('a, textarea, input, pre') || getSelection().toString()) return;
     e.preventDefault();
+    menuAt = { x: e.clientX, y: e.clientY };
     ticketMenu(t.id);
   });
   // Files dropped on a ticket go into its text box
@@ -1522,19 +1524,17 @@ function progress(t) {
 }
 function drawStatus(el, t) {
   const st = status(t), who = workingOn(t);
-  // The working sign: a strip across the top of the ticket, folded or open, on every layout
+  // Who is working on it shows only on its status chip (a small pulsing dot and the name); what and since when
+  // are the chip's tooltip, and in the Agents column
   const entry = board.agents.find(a => a.working && a.working.ticket === t.id);
-  let strip = el.querySelector('.work-strip');
-  if (entry && t.state !== 'trash') {
-    if (!strip) { strip = mk('div', 'work-strip'); el.querySelector('.paper').prepend(strip); }
-    const quiet = (Date.now() - Date.parse(entry.lastSeen)) / 60000;
-    strip.replaceChildren(mk('span', 'work-dot'), autoDir(mk('span', '', `${entry.session} is working on this` + (entry.working.note ? `: ${entry.working.note}` : ''))));
-    if (quiet >= 5 && !entry.online) strip.append(mk('span', 'work-quiet', `· last heard ${ago(entry.lastSeen)}`));
-    strip.title = `Since ${fmtTime(entry.working.since)}`;
-  } else strip?.remove();
-  el.classList.toggle('working', !!entry && t.state !== 'trash');
+  el.querySelector('.work-strip')?.remove();
+  const tip = entry && t.state !== 'trash'
+    ? `${entry.session} is working on this` + (entry.working.note ? `: ${entry.working.note}` : '') + ` · since ${fmtShort(entry.working.since)}`
+      + (entry.online ? '' : ` · last heard ${ago(entry.lastSeen)}`)
+    : '';
   for (const chip of el.querySelectorAll('.status')) {
     chip.dataset.st = st;
+    chip.title = st === 'working' ? tip : '';
     chip.textContent = st === 'working' && who ? `${who} working` : st === 'track' ? progress(t) : st === 'agent-needs' && t.agentStateBy ? `${t.agentStateBy} needs you` : st === 'done' && t.agentStateBy ? `Done (${t.agentStateBy})` : STATUSES[st];
   }
   el.dataset.status = st;
@@ -2262,7 +2262,7 @@ function drawAgentsPanel() {
   $('#count-agents').textContent = n || '';
   $('#agents-manage').hidden = !me?.owner;
 }
-setInterval(() => { drawAgentsPanel(); for (const [id, el] of els) { const t = tickets.get(id); if (t && el.classList.contains('working')) drawStatus(el, t); } }, 30000);
+setInterval(() => { drawAgentsPanel(); for (const [id, el] of els) { const t = tickets.get(id); if (t && el.dataset.status === 'working') drawStatus(el, t); } }, 30000);
 $('#online-close').addEventListener('click', () => $('#online').close());
 $('#add-agent-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -2640,7 +2640,9 @@ function toss(el) {
   if (!r.width) return;
   const k = r.width / el.offsetWidth;
   const ghost = el.cloneNode(true);
-  ghost.className = 'ticket ghost';
+  ghost.className = el.className; // folded flies folded, open flies open
+  ghost.classList.remove('lifted', 'flash', 'drop-hover', 'unread');
+  ghost.classList.add('ghost');
   Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: el.offsetWidth + 'px', position: 'fixed', transform: `scale(${k})`, margin: 0, zIndex: 1 });
   dragLayer.append(ghost);
   const target = isPhone() ? { x: r.left + r.width / 2, y: r.top } : (() => { const b = bin.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })();
@@ -3082,8 +3084,19 @@ function openMenu(title, sub, items) {
     });
     return b;
   }));
-  $('#menu').showModal();
+  const box = $('#menu');
+  box.classList.toggle('at-pointer', !!menuAt && !isPhone());
+  box.style.left = box.style.top = '';
+  box.showModal();
+  if (menuAt && !isPhone()) {
+    // Where the click was, kept inside the window
+    const r = box.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(menuAt.x, innerWidth - r.width - 8)) + 'px';
+    box.style.top = Math.max(8, Math.min(menuAt.y, innerHeight - r.height - 8)) + 'px';
+  }
+  menuAt = null;
 }
+let menuAt = null; // the right click's spot (desktop); the phone's long press opens it from the bottom
 function ticketMenu(id) {
   const t = tickets.get(id);
   if (!t) return;
