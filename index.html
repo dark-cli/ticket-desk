@@ -546,8 +546,8 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 /* Kinds: each its own colour, a stripe down the receipt's edge and its stamp */
 .kind-URGENT { --kind: #d92d20; --on-kind: #fff; }
 .kind-ASK { --kind: #e88a00; --on-kind: #241a00; }
-.kind-DONE { --kind: #12a150; --on-kind: #fff; }
-.kind-FYI { --kind: #5d6b82; --on-kind: #fff; }
+.kind-FYI { --kind: #8a94a6; --on-kind: #fff; }
+.kind-REPORT, .kind-DONE { --kind: #475467; --on-kind: #fff; }
 .kind-OWNER { --kind: #7a5af8; --on-kind: #fff; }
 .kind-TRACK { --kind: #2b6cb0; --on-kind: #fff; }
 .ticket .paper { box-shadow: inset 5px 0 0 var(--kind, transparent); zoom: var(--text-zoom, 1); }
@@ -616,14 +616,13 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .status[data-st="new"], .status[data-st="reply"] { --st: #1f6feb; }
 .status[data-st="working"] { --st: #0b8f8f; }
 .status[data-st="waiting"] { --st: #b26b00; }
-.status[data-st="needs"] { --st: #c4320a; }
-.status[data-st="answered"] { --st: #12873f; }
+.status[data-st="rewrite"] { --st: #7a5af8; }
 .status[data-st="seen"], .status[data-st="read"], .status[data-st="trashed"] { --st: #6a665c; }
 .status[data-st="track"] { --st: #2b6cb0; }
 .status[data-st="done"] { --st: #12873f; }
 /* An agent needs you: the one chip that is filled, so it can't be missed */
-.status[data-st="agent-needs"] { --st: #c4320a; background: var(--st); color: #fff; }
-.status[data-st="agent-needs"]::before { background: #fff; animation: pulse 1.2s ease-in-out infinite; }
+.status[data-st="needs"] { --st: #c4320a; background: var(--st); color: #fff; }
+.status[data-st="needs"]::before { background: #fff; animation: pulse 1.2s ease-in-out infinite; }
 .head-status { position: absolute; inset-block-start: calc(-28 * var(--dot)); inset-inline-start: 0; }
 .stub-top .status { letter-spacing: .02em; }
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid #c9c5bb; font: 600 10.5px/16px var(--ui); color: var(--faded); white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
@@ -1357,7 +1356,9 @@ function fmtStamp(iso) {
   const clock = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
   return `${part({ weekday: 'short' })} ${part({ day: '2-digit' })} ${part({ month: 'short' })}, ${clock}`;
 }
-const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', DONE: '* DONE *', FYI: '- FYI -', TRACK: '# TRACKER #', OWNER: '> FROM YOU <' };
+// Kind: what a ticket is, set when it is printed, never where it stands (that is its state, the chip)
+const KIND_LABEL = { OWNER: 'REQUEST', ASK: 'QUESTION', URGENT: 'URGENT', REPORT: 'REPORT', DONE: 'REPORT', TRACK: 'TRACKER', FYI: 'NOTE' };
+const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', REPORT: '* REPORT *', FYI: '- NOTE -', TRACK: '# TRACKER #', OWNER: '> FROM YOU <' };
 const PRINTER_RULE = '='.repeat(42);
 // The mascot from the real printer's raster, 144 x 96 dots, as rectangles.
 const MASCOT = 'M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z';
@@ -1412,7 +1413,7 @@ function build(t) {
   const whoBox = mk('span', 'who');
   whoBox.append(agentWriter(t.from || 'Claude').firstChild, autoDir(mk('span', 'who-name', t.from || 'Claude')));
   whoBox.title = t.from ? `From ${t.from}` : '';
-  stubTop.append(whoBox, mk('span', 'stub-mark', t.kind === 'OWNER' ? 'TO AGENT' : t.kind), mk('span', 'status'),
+  stubTop.append(whoBox, mk('span', 'stub-mark', KIND_LABEL[t.kind] || t.kind), mk('span', 'status'),
     mk('span', 'stub-time', fmtShort(t.createdAt)), mk('span', 'stub-no', number(t.id)));
   paper.append(stubTop);
   // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
@@ -1537,9 +1538,13 @@ function deleteForGood(id) {
 }
 
 // ── Status: where a ticket stands, worked out from its chat (and who is working on it) ──
+// State: where a ticket is now. One chip, worked out here only, first match wins:
+// in the trash · an agent working on it (beats done: a follow-up on a finished ticket) · rewrite asked ·
+// an agent needs you · your comment waits for the agent · done (the agent said so) · a tracker's progress ·
+// a question you haven't answered (needs you) · replied · new · read
 const STATUSES = {
-  working: 'Agent working', rewrite: 'Rewrite asked', waiting: 'Waiting for agent', 'agent-needs': 'Needs you', done: 'Done', track: 'Progress', reply: 'New reply', new: 'New',
-  needs: 'Needs your answer', answered: 'Answered', seen: 'Seen by agent', read: 'Read', trashed: 'In the trash',
+  working: 'Agent working', rewrite: 'Rewrite asked', needs: 'Needs you', waiting: 'Waiting for agent', done: 'Done',
+  track: 'Progress', reply: 'Replied', new: 'New', read: 'Read', trashed: 'In the trash',
 };
 const STATUS_ORDER = Object.keys(STATUSES);
 function workingOn(t) {
@@ -1552,16 +1557,15 @@ function status(t) {
   if (workingOn(t)) return 'working';
   if (t.rewriteFor) return 'rewrite';
   const people = t.comments.filter(c => c.author === 'owner'), last = t.comments[t.comments.length - 1];
+  // What the agent said of it (ticket state): needs you, or done; a person's comment clears it
+  if (t.agentState === 'needs') return 'needs';
   if (people.some(c => !c.handled)) return 'waiting';
-  // What the agent said of it last (ticket state): needs you, or done; a person's comment clears it
-  if (t.agentState === 'needs') return 'agent-needs';
   if (t.agentState === 'done') return 'done';
   if (t.kind === 'TRACK') return 'track'; // a tracker never asks for an answer: it shows how far it got
-  if (isUnread(t)) return last && last.author === 'agent' ? 'reply' : 'new';
-  // An ASK needs an answer until a person has written on it
+  // A question needs your answer until you have written on it
   if (!people.length && (t.kind === 'ASK' || t.kind === 'URGENT')) return 'needs';
-  if (last && last.author === 'agent') return 'answered';
-  if (last) return 'seen';
+  if (last && last.author === 'agent') return 'reply';
+  if (isUnread(t)) return 'new';
   return 'read';
 }
 function progress(t) {
@@ -1590,7 +1594,7 @@ function drawStatus(el, t) {
   for (const chip of el.querySelectorAll('.status')) {
     chip.dataset.st = st;
     chip.title = st === 'working' ? tip : '';
-    chip.textContent = st === 'working' && who ? `${who} working` : st === 'track' ? progress(t) : st === 'agent-needs' && t.agentStateBy ? `${t.agentStateBy} needs you` : st === 'done' && t.agentStateBy ? `Done (${t.agentStateBy})` : STATUSES[st];
+    chip.textContent = st === 'working' && who ? `${who} working` : st === 'track' ? progress(t) : st === 'needs' && t.agentState === 'needs' && t.agentStateBy ? `${t.agentStateBy} needs you` : st === 'done' && t.agentStateBy ? `Done (${t.agentStateBy})` : STATUSES[st];
   }
   el.dataset.status = st;
 }
@@ -1598,8 +1602,8 @@ function drawStatus(el, t) {
 // ── Grouping and order in the lists ──────────────────────────────────
 // "group" is Manual: your own columns, which are the groups, in the order you dragged them. The rest are automatic.
 const GROUP_BY = { group: 'Manual', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status', none: 'One column' };
-const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'TRACK', 'DONE', 'FYI'];
-const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', TRACK: 'Trackers', DONE: 'Done', FYI: 'For your information' };
+const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'TRACK', 'REPORT', 'FYI'];
+const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Questions', OWNER: 'Requests', TRACK: 'Trackers', REPORT: 'Reports', FYI: 'Notes' };
 let groupBy = GROUP_BY[store.get('td-columns')] ? store.get('td-columns') : 'group';
 function groupOf(t) {
   // [sort key, heading]
@@ -1782,8 +1786,8 @@ function manualName(t) {
   switch (groupBy) {
     case 'from': return t.from || '';
     case 'assignee': return t.assignee?.name || '';
-    case 'kind': return KIND_NAMES[t.kind] || t.kind;
-    case 'status': return STATUSES[status(t)];
+    case 'kind': return ''; // a kind or a state is never a group: those tickets start in No group
+    case 'status': return '';
     case 'group': return t.group || '';
     default: return '';
   }
@@ -3257,7 +3261,7 @@ async function newDraft(saved = null) {
   const top = mk('div', 'draft-top');
   const kind = mk('select', 'draft-kind');
   kind.setAttribute('aria-label', 'Kind');
-  for (const [v, label] of [['OWNER', 'TO AGENT'], ['URGENT', 'URGENT'], ['ASK', 'ASK'], ['FYI', 'FYI'], ['TRACK', 'TRACK'], ['DONE', 'DONE']]) { const o = mk('option', '', label); o.value = v; kind.append(o); }
+  for (const [v, label] of [['OWNER', 'REQUEST'], ['ASK', 'QUESTION'], ['URGENT', 'URGENT'], ['FYI', 'NOTE'], ['TRACK', 'TRACKER'], ['REPORT', 'REPORT']]) { const o = mk('option', '', label); o.value = v; kind.append(o); }
   kind.addEventListener('change', () => { el.className = `ticket draft-ticket kind-${kind.value}`; });
   const to = mk('input', 'draft-to');
   to.setAttribute('aria-label', 'To agent'); to.placeholder = 'to agent'; to.setAttribute('list', 'draft-senders'); to.autocomplete = 'off';

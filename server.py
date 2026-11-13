@@ -24,7 +24,19 @@ ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("TICKET_DESK_PORT", "4747"))
 DATA = Path(os.environ.get("TICKET_DESK_DATA", ROOT / "data"))
-KINDS = {"URGENT", "ASK", "DONE", "FYI", "TRACK"}  # TRACK: a progress tracker (its lines tick ✅ 🔄 ⬜)
+# A ticket's kind: what it is, set when printed, never where it stands (that is its state). Shown as:
+# OWNER Request (a person to an agent) · ASK Question · URGENT Urgent · REPORT Report · TRACK Tracker · FYI Note
+KINDS = {"URGENT", "ASK", "REPORT", "FYI", "TRACK"}
+# Other words for them (DONE was the report's old name: "done" is a state, never a kind)
+KIND_ALIASES = {"DONE": "REPORT", "QUESTION": "ASK", "NOTE": "FYI", "TRACKER": "TRACK", "REQUEST": "OWNER"}
+
+
+def norm_kind(value, default=None, owner_ok=False):
+    kind = str(value or default or "").strip().upper()
+    kind = KIND_ALIASES.get(kind, kind)
+    if kind not in KINDS | ({"OWNER"} if owner_ok else set()):
+        raise BadRequest("kind must be " + ("REQUEST, " if owner_ok else "") + "QUESTION (ASK), URGENT, REPORT, TRACK or NOTE (FYI)")
+    return kind
 AGENT_STATES = {"working": "working", "needs-you": "needs", "done": "done"}  # ticket state ID ... -> stored value
 STATES = {"tray", "desk", "trash"}
 MAX_BODY = 1024 * 1024
@@ -241,6 +253,7 @@ class Desk:
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self.db.execute("UPDATE tickets SET kind = 'REPORT' WHERE kind = 'DONE'")  # the report's old name
         self.db.commit()
 
     @staticmethod
@@ -386,9 +399,7 @@ class Desk:
         return [self._shape(r) for r in self.db.execute("SELECT * FROM tickets ORDER BY id").fetchall()]
 
     def create(self, body, who=None):
-        kind = clean_text(body.get("kind"), "kind").upper()
-        if kind not in KINDS:
-            raise BadRequest("kind must be URGENT, ASK, DONE, FYI or TRACK")
+        kind = norm_kind(clean_text(body.get("kind"), "kind"))
         title = clean_text(body.get("title"), "title")
         lines = body.get("lines", [])
         if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
@@ -421,9 +432,7 @@ class Desk:
         group = clean_group(body.get("group"))
         assignee = self.clean_assignee(body.get("assignee"))
         # Its kind is the person's pick on the ticket (a request to an agent unless they say urgent, ask...)
-        kind = str(body.get("kind") or "OWNER").upper()
-        if kind not in KINDS | {"OWNER"}:
-            raise BadRequest("kind must be OWNER, URGENT, ASK, DONE, FYI or TRACK")
+        kind = norm_kind(body.get("kind"), "OWNER", owner_ok=True)
         rewrite_for = original = None
         if body.get("rewrite"):
             rewrite_for = self._rewrite_target(assignee, to)
@@ -522,9 +531,7 @@ class Desk:
             split = [part for line in lines for part in line.split("\n")]
         else:  # only the kind or the group changes: the title and lines stay as they are
             title, split = t["title"], t["lines"]
-        kind = str(body.get("kind") or t["kind"]).upper()
-        if kind not in KINDS | {"OWNER"}:
-            raise BadRequest("kind must be URGENT, ASK, DONE, FYI, TRACK or OWNER")
+        kind = norm_kind(body.get("kind"), t["kind"], owner_ok=True)
         group = clean_group(body["group"]) if "group" in body else t["group"] or None
         with self.db:
             self.db.execute("UPDATE tickets SET title=?, lines=?, kind=?, grp=?, rewrite_for=NULL WHERE id=?",

@@ -38,7 +38,9 @@ DATA = Path(os.environ.get("TICKET_DESK_DATA") or Path(__file__).resolve().paren
 DOWNLOADS = Path.home() / ".cache" / "ticket-desk" / "files"
 MAX_FILE = 20 * 1024 * 1024
 LONG_POLL = 30
-KINDS = ("URGENT", "ASK", "DONE", "FYI", "TRACK")
+KINDS = ("URGENT", "ASK", "REPORT", "FYI", "TRACK")
+# Other words for them; DONE is the report's old name ("done" is a state: ticket state ID done)
+KIND_ALIASES = {"DONE": "REPORT", "QUESTION": "ASK", "NOTE": "FYI", "TRACKER": "TRACK", "REQUEST": "OWNER"}
 ROLES = ("read", "reply", "create", "own", "all")
 # A desk on this machine is never reached through a proxy from the environment; a remote one may be.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({})) if IS_LOCAL else urllib.request.build_opener()
@@ -46,8 +48,9 @@ SESSION = os.environ.get("TICKET_FROM")  # this session's --from name, sent alon
 
 USAGE = """usage:
   ticket print KIND "Title" ["Line" ...] [--from NAME] [--group NAME]
-                                                         KIND: URGENT, ASK, DONE, FYI or TRACK (a progress
-                                                         tracker); prints the id
+                                                         KIND: REPORT (a task finished), ASK (a question for
+                                                         the owner), URGENT, TRACK (a progress tracker) or FYI
+                                                         (a note); DONE still works and means REPORT. Prints the id
   ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
   ticket reply ID "text" [--attach FILE ...] [--from NAME]
                                                          answer on the ticket (with files, e.g. a screenshot);
@@ -272,7 +275,7 @@ def show_ticket(ticket):
         print("Clean up what they typed: fix spelling and the title, choose the kind and group, fill in what is missing")
         print("(what you can find out), keep every request and meaning. Their original stays visible on the ticket.")
         print(f'Then: ticket update {number} "Clean title" "line" "line" ... --kind KIND --group NAME'
-              "   (KIND: URGENT, ASK, DONE, FYI, or OWNER for a request to an agent)")
+              "   (KIND: REPORT, ASK, URGENT, TRACK, FYI, or OWNER for a request to an agent)")
         print("After the rewrite, do what it asks, as with any of their requests.")
         original = ticket.get("original") or {}
         print()
@@ -340,8 +343,9 @@ def cmd_print(args):
     if len(args) < 2:
         fail(f"print needs a KIND and a title\n{USAGE}", 2)
     kind = args[0].upper()
+    kind = KIND_ALIASES.get(kind, kind)
     if kind not in KINDS:
-        fail(f"KIND must be one of {', '.join(KINDS)}, not {args[0]!r}", 2)
+        fail(f"KIND must be one of {', '.join(KINDS)} (DONE = REPORT), not {args[0]!r}", 2)
     ticket = call("POST", "/tickets", {"kind": kind, "title": args[1], "lines": args[2:], "from": sender or "",
                                          "group": group or ""})
     print(ticket["id"])
@@ -412,8 +416,9 @@ def cmd_update(args):
     number = ticket_id(args[0])
     body = {"title": args[1], "lines": args[2:]} if len(args) >= 2 else {}
     if kind:
-        if kind.upper() not in KINDS + ("OWNER",):
-            fail(f"--kind must be one of {', '.join(KINDS)} or OWNER", 2)
+        kind = KIND_ALIASES.get(kind.upper(), kind.upper())
+        if kind not in KINDS + ("OWNER",):
+            fail(f"--kind must be one of {', '.join(KINDS)} or OWNER (DONE = REPORT)", 2)
         body["kind"] = kind.upper()
     if group is not None:
         body["group"] = group
