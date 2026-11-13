@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import unicodedata
@@ -34,6 +35,19 @@ IMAGE_TYPES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff",
 LONG_POLL_MAX = 60
 HEARTBEAT_SECONDS = 20  # protocol pings: a peer that stops answering is closed
 APP_PING_SECONDS = 10   # a message the page can see, so the page can tell a dead socket too
+# Roles, weakest first; each holds the ones before it. The owner always has "all" and alone admits agents and sets roles.
+ROLES = ("read", "reply", "create", "own", "all")
+ROLE_NAMES = {"read": "Read only", "reply": "Read and reply", "create": "Create tickets",
+              "own": "Manage own tickets", "all": "Manage all tickets"}
+PEOPLE_DEFAULT_ROLE = "all"   # a teammate in people.json, until the owner sets another (what they had before roles)
+AGENT_DEFAULT_ROLE = "own"
+ONLINE_SECONDS = 180          # an agent heard from this recently is online (inbox --wait asks every 30 s)
+QUIET_MINUTES = 20            # an agent silent this long is no longer "working on" its ticket
+JOIN_HOURS = 24               # an unanswered join request expires
+MAX_PENDING_JOINS = 20
+AGENT_PREFIX = "/api/agent/"  # the agents' API: token login, the one path Cloudflare Access lets through (Bypass)
+# Other public names this desk is served under (a proxy elsewhere), comma separated, besides access.json's hostname
+EXTRA_HOSTNAMES = {h.strip().lower() for h in os.environ.get("TICKET_DESK_HOSTNAMES", "").split(",") if h.strip()}
 
 log = logging.getLogger("ticket-desk")
 
@@ -71,6 +85,32 @@ CREATE TABLE IF NOT EXISTS files (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_comment ON files(comment_id);
+CREATE TABLE IF NOT EXISTS agents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL,
+  token_hash TEXT UNIQUE,          -- sha256 of the token; the token itself is shown once and never kept
+  machine TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  last_seen TEXT,
+  revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS joins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  machine TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  secret_hash TEXT NOT NULL,       -- the asker polls with its secret; only then does an accepted request hand out the token
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'refused', 'delivered')),
+  role TEXT,
+  agent_id INTEGER REFERENCES agents(id),
+  decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS roles (
+  member TEXT PRIMARY KEY,         -- person:<people.json id>
+  role TEXT NOT NULL
+);
 """
 
 
@@ -80,6 +120,39 @@ class BadRequest(Exception):
 
 class NotFound(Exception):
     pass
+
+
+class Forbidden(Exception):
+    pass
+
+
+def rank(role):
+    return ROLES.index(role) if role in ROLES else -1
+
+
+def hash_secret(secret):
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+class Who:
+    """Who is asking: a person (people.json, signed in or on this PC) or an agent (its token).
+    `session` is an agent's --from name, for the online board."""
+
+    def __init__(self, kind, id, name, role, owner=False, session=None):
+        self.kind, self.id, self.name, self.role, self.owner = kind, id, name, role, owner
+        self.session = session or name
+
+    @property
+    def member(self):
+        return f"{self.kind}:{self.id if self.kind == 'person' else self.name}"
+
+    def need(self, role, what):
+        if rank(self.role) < rank(role):
+            raise Forbidden(f"your role ({ROLE_NAMES.get(self.role, self.role)}) can't {what}")
+
+    def public(self):
+        return {"kind": self.kind, "id": self.id, "name": self.name, "role": self.role, "owner": self.owner,
+                "member": self.member}
 
 
 def now():
@@ -149,11 +222,14 @@ class Desk:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
-        # Who wrote it (a people.json id): added later, so older rows have none (they were all the owner's)
-        for table, column in (("comments", "person"), ("tickets", "opened_by"), ("tickets", "grp")):
+        # Columns added later, so older rows have none: who wrote it (a people.json id; none was the owner),
+        # its group, the agent (token) that printed or replied, who it is assigned to and whether that agent has seen it
+        for table, column, kind in (("comments", "person", "TEXT"), ("tickets", "opened_by", "TEXT"), ("tickets", "grp", "TEXT"),
+                                    ("tickets", "agent_id", "INTEGER"), ("tickets", "assignee", "TEXT"),
+                                    ("tickets", "assign_pending", "INTEGER NOT NULL DEFAULT 0"), ("comments", "agent_id", "INTEGER")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
-                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.db.commit()
 
     @staticmethod
@@ -172,9 +248,52 @@ class Desk:
         return [
             {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"]),
              "files": files.get(c["id"], []),
-             **(self._who(c["person"]) if c["author"] == "owner" else {})}
+             **(self._who(c["person"]) if c["author"] == "owner" else {"agentName": self._agent_name(c["agent_id"])})}
             for c in rows
         ]
+
+    def _agent_name(self, agent_id):
+        if not agent_id:
+            return None
+        row = self.db.execute("SELECT name FROM agents WHERE id = ?", (agent_id,)).fetchone()
+        return row["name"] if row else None
+
+    def _assignee(self, value):
+        """A ticket's assignee as the page and CLI show it: person:<id> or agent:<name>."""
+        if not value:
+            return None
+        kind, _, key = value.partition(":")
+        if kind == "person":
+            person = people.get(key)
+            return {"id": value, "kind": "person", "name": person["name"] if person else key}
+        return {"id": value, "kind": "agent", "name": key}
+
+    def clean_assignee(self, value):
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str):
+            raise BadRequest("assignee must be text")
+        kind, _, key = value.strip().partition(":")
+        key = key.strip()
+        if kind == "person" and people.get(key):
+            return f"person:{key}"
+        if kind == "agent" and key and len(key) <= 60 and not any(unicodedata.category(c)[0] == "C" for c in key):
+            return f"agent:{key}"
+        raise BadRequest("assignee must be person:<id> of someone on the desk, or agent:<name>")
+
+    def owns(self, ticket, who):
+        """A ticket is someone's own when they printed or opened it, or it is assigned to them."""
+        if who.kind == "agent":
+            return ticket["agentId"] == who.id or (ticket["assignee"] or {}).get("id") == who.member
+        return (ticket["kind"] == "OWNER" and (ticket.get("openedBy") or {}).get("person") == who.id) \
+            or (ticket["assignee"] or {}).get("id") == who.member
+
+    def need_manage(self, ticket, who):
+        if who.owner or rank(who.role) >= rank("all"):
+            return
+        if rank(who.role) >= rank("own") and self.owns(ticket, who):
+            return
+        raise Forbidden(f"your role ({ROLE_NAMES.get(who.role, who.role)}) can't change ticket #{ticket['id']}")
 
     @staticmethod
     def _file(f):
@@ -235,6 +354,8 @@ class Desk:
             "from": row["sender"], "createdAt": row["created_at"], "state": row["state"],
             "x": row["x"], "y": row["y"], "z": row["z"], "trashedAt": row["trashed_at"],
             "group": row["grp"] or "",
+            "assignee": self._assignee(row["assignee"]), "assignPending": bool(row["assign_pending"]),
+            "agentId": row["agent_id"], "agentName": self._agent_name(row["agent_id"]),
             "comments": self._comments(row["id"]),
             **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" else {}),
         }
@@ -248,7 +369,7 @@ class Desk:
     def all(self):
         return [self._shape(r) for r in self.db.execute("SELECT * FROM tickets ORDER BY id").fetchall()]
 
-    def create(self, body):
+    def create(self, body, who=None):
         kind = clean_text(body.get("kind"), "kind").upper()
         if kind not in KINDS:
             raise BadRequest("kind must be URGENT, ASK, DONE or FYI")
@@ -261,10 +382,14 @@ class Desk:
         if not isinstance(sender, str):
             raise BadRequest("from must be text")
         group = clean_group(body.get("group"))
+        agent_id = who.id if who and who.kind == "agent" else None
+        if not sender.strip() and agent_id:
+            sender = who.name
+        assignee = self.clean_assignee(body.get("assignee"))
         with self.db:
             cur = self.db.execute(
-                "INSERT INTO tickets (kind, title, lines, sender, created_at, grp) VALUES (?,?,?,?,?,?)",
-                (kind, title, json.dumps(split, ensure_ascii=False), sender.strip(), now(), group),
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, grp, agent_id, assignee) VALUES (?,?,?,?,?,?,?,?)",
+                (kind, title, json.dumps(split, ensure_ascii=False), sender.strip(), now(), group, agent_id, assignee),
             )
         return self.get(cur.lastrowid)
 
@@ -278,11 +403,12 @@ class Desk:
         # written, empty if need be, because it is what reaches the agent's inbox.
         text = clean_text(body.get("text"), "message", empty_ok=True)
         group = clean_group(body.get("group"))
+        assignee = self.clean_assignee(body.get("assignee"))
         with self.db:
             cur = self.db.execute(
-                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, opened_by, grp)"
-                " VALUES ('OWNER',?,'[]',?,?,'tray',?,?)",
-                (title, to, now(), person, group),
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, opened_by, grp, assignee)"
+                " VALUES ('OWNER',?,'[]',?,?,'tray',?,?,?)",
+                (title, to, now(), person, group, assignee),
             )
             note = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
@@ -315,6 +441,10 @@ class Desk:
         if body.get("front"):
             z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
         group = clean_group(body["group"]) if "group" in body else ticket["group"] or None
+        before = (ticket["assignee"] or {}).get("id")
+        assignee = self.clean_assignee(body["assignee"]) if "assignee" in body else before
+        # Assigned to an agent: it reaches that agent's inbox until it answers or acks
+        pending = 1 if assignee != before and (assignee or "").startswith("agent:") else int(ticket["assignPending"] and assignee == before)
         trashed = ticket["trashedAt"]
         if state == "trash" and ticket["state"] != "trash":
             trashed = now()
@@ -322,8 +452,8 @@ class Desk:
             trashed = None
         with self.db:
             self.db.execute(
-                "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=?, grp=? WHERE id=?",
-                (state, x, y, z, trashed, group, ticket_id),
+                "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=?, grp=?, assignee=?, assign_pending=? WHERE id=?",
+                (state, x, y, z, trashed, group, assignee, pending, ticket_id),
             )
         return self.get(ticket_id)
 
@@ -365,38 +495,197 @@ class Desk:
                 "UPDATE comments SET handled = 1 WHERE ticket_id = ? AND author = 'owner' AND handled = 0",
                 (ticket_id,),
             )
+            self.db.execute("UPDATE tickets SET assign_pending = 0 WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
 
-    def reply(self, ticket_id, body):
+    def reply(self, ticket_id, body, who=None):
         self.get(ticket_id)
         uploads = self._check_uploads(file_ids(body))
         text = clean_text(body.get("text"), "reply", empty_ok=bool(uploads))
         self.mark_handled(ticket_id)
         with self.db:
             cur = self.db.execute(
-                "INSERT INTO comments (ticket_id, author, text, created_at, handled) VALUES (?,'agent',?,?,1)",
-                (ticket_id, text, now()),
+                "INSERT INTO comments (ticket_id, author, text, created_at, handled, agent_id) VALUES (?,'agent',?,?,1,?)",
+                (ticket_id, text, now(), who.id if who and who.kind == "agent" else None),
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
         return self.get(ticket_id)
 
-    def inbox(self, sender=None):
-        query = """SELECT * FROM tickets t WHERE EXISTS (
-                     SELECT 1 FROM comments c
-                     WHERE c.ticket_id = t.id AND c.author = 'owner' AND c.handled = 0)"""
-        args = ()
+    def inbox(self, sender=None, who=None):
+        """Tickets with comments the agent hasn't handled (on its own tickets with --from), and tickets newly
+        assigned to it (to agent:<its --from> or agent:<its token's name>)."""
+        unhandled = """EXISTS (SELECT 1 FROM comments c
+                       WHERE c.ticket_id = t.id AND c.author = 'owner' AND c.handled = 0)"""
+        names = [f"agent:{n}" for n in {sender, who.name if who and who.kind == "agent" else None} if n]
         if sender:
-            query += " AND t.sender = ?"
-            args = (sender,)
-        return [self._shape(r) for r in self.db.execute(query + " ORDER BY t.id", args).fetchall()]
+            query = f"({unhandled} AND (t.sender = ? OR t.assignee = ?))"
+            args = [sender, f"agent:{sender}"]
+        else:
+            query, args = unhandled, []
+        if names:
+            query += f" OR (t.assign_pending = 1 AND t.assignee IN ({','.join('?' * len(names))}))"
+            args += names
+        elif not sender:
+            query += " OR t.assign_pending = 1"
+        rows = self.db.execute(f"SELECT * FROM tickets t WHERE {query} ORDER BY t.id", args).fetchall()
+        return [self._shape(r) for r in rows]
+
+    # ── Agents: join requests, tokens, roles ──
+    def agent_by_token(self, token):
+        row = self.db.execute("SELECT * FROM agents WHERE token_hash = ? AND revoked = 0", (hash_secret(token),)).fetchone()
+        return row
+
+    def touch_agent(self, agent_id):
+        self.db.execute("UPDATE agents SET last_seen = ? WHERE id = ?", (now(), agent_id))
+        self.db.commit()
+
+    @staticmethod
+    def _agent(row):
+        return {"id": row["id"], "name": row["name"], "role": row["role"], "machine": row["machine"],
+                "createdAt": row["created_at"], "lastSeen": row["last_seen"], "revoked": bool(row["revoked"]),
+                "joined": row["token_hash"] is not None}
+
+    def agents(self):
+        return [self._agent(r) for r in self.db.execute("SELECT * FROM agents ORDER BY name")]
+
+    @staticmethod
+    def clean_name(value, what="name"):
+        name = clean_text(value, what)
+        if len(name) > 60 or any(unicodedata.category(c)[0] == "C" for c in name) or ":" in name:
+            raise BadRequest(f"{what} must be at most 60 characters, with no ':' or control characters")
+        return name
+
+    @staticmethod
+    def clean_role(value):
+        if value not in ROLES:
+            raise BadRequest("role must be one of " + ", ".join(ROLES))
+        return value
+
+    def _expire_joins(self):
+        cutoff = datetime.now(timezone.utc).timestamp() - JOIN_HOURS * 3600
+        for r in self.db.execute("SELECT id, created_at FROM joins WHERE status = 'pending'").fetchall():
+            if datetime.fromisoformat(r["created_at"]).timestamp() < cutoff:
+                self.db.execute("UPDATE joins SET status = 'refused', decided_at = ? WHERE id = ?", (now(), r["id"]))
+        self.db.commit()
+
+    def ask_join(self, body):
+        """An agent asks to join (no login): answered with the request's id and a secret to poll with."""
+        self._expire_joins()
+        name = self.clean_name(body.get("name"))
+        machine = clean_text(body.get("machine"), "machine", empty_ok=True)[:80]
+        note = clean_text(body.get("note"), "note", empty_ok=True)[:300]
+        taken = self.db.execute("SELECT 1 FROM agents WHERE name = ? AND revoked = 0", (name,)).fetchone()
+        if taken:
+            raise BadRequest(f"an agent called {name!r} is already on the desk: pick another --name")
+        if self.db.execute("SELECT COUNT(*) FROM joins WHERE status = 'pending'").fetchone()[0] >= MAX_PENDING_JOINS:
+            raise BadRequest("too many join requests are waiting: ask the owner to answer them first")
+        secret = secrets.token_urlsafe(24)
+        with self.db:
+            cur = self.db.execute("INSERT INTO joins (name, machine, note, secret_hash, created_at) VALUES (?,?,?,?,?)",
+                                  (name, machine, note, hash_secret(secret), now()))
+        return {"id": cur.lastrowid, "secret": secret, "status": "pending"}
+
+    def poll_join(self, join_id, secret):
+        """The asker checks its request. Accepted: the token, this once; it is never shown again."""
+        row = self.db.execute("SELECT * FROM joins WHERE id = ?", (join_id,)).fetchone()
+        if row is None or not isinstance(secret, str) or not secrets.compare_digest(row["secret_hash"], hash_secret(secret)):
+            raise NotFound("no such join request")
+        if row["status"] != "accepted":
+            return {"status": row["status"]}
+        token = "td_" + secrets.token_urlsafe(32)
+        with self.db:
+            self.db.execute("UPDATE agents SET token_hash = ?, revoked = 0 WHERE id = ?", (hash_secret(token), row["agent_id"]))
+            self.db.execute("UPDATE joins SET status = 'delivered' WHERE id = ?", (join_id,))
+        agent = self.db.execute("SELECT * FROM agents WHERE id = ?", (row["agent_id"],)).fetchone()
+        return {"status": "accepted", "token": token, "agent": self._agent(agent)}
+
+    def joins(self):
+        self._expire_joins()
+        return [{"id": r["id"], "name": r["name"], "machine": r["machine"], "note": r["note"], "createdAt": r["created_at"]}
+                for r in self.db.execute("SELECT * FROM joins WHERE status = 'pending' ORDER BY id")]
+
+    def answer_join(self, join_id, body):
+        row = self.db.execute("SELECT * FROM joins WHERE id = ? AND status = 'pending'", (join_id,)).fetchone()
+        if row is None:
+            raise NotFound("no such waiting join request")
+        if not body.get("accept"):
+            with self.db:
+                self.db.execute("UPDATE joins SET status = 'refused', decided_at = ? WHERE id = ?", (now(), join_id))
+            return None
+        role = self.clean_role(body.get("role") or AGENT_DEFAULT_ROLE)
+        name = self.clean_name(body.get("name") or row["name"])
+        old = self.db.execute("SELECT * FROM agents WHERE name = ?", (name,)).fetchone()
+        if old and not old["revoked"]:
+            raise BadRequest(f"an agent called {name!r} is already on the desk")
+        with self.db:
+            if old:  # a revoked agent of that name comes back with a new token
+                self.db.execute("UPDATE agents SET role = ?, machine = ?, token_hash = NULL, revoked = 0 WHERE id = ?",
+                                (role, row["machine"], old["id"]))
+                agent_id = old["id"]
+            else:
+                agent_id = self.db.execute("INSERT INTO agents (name, role, machine, created_at) VALUES (?,?,?,?)",
+                                           (name, role, row["machine"], now())).lastrowid
+            self.db.execute("UPDATE joins SET status = 'accepted', role = ?, agent_id = ?, decided_at = ? WHERE id = ?",
+                            (role, agent_id, now(), join_id))
+        return self._agent(self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone())
+
+    def add_agent(self, body):
+        """The owner adds an agent himself (e.g. for this PC's agents): its token is answered once."""
+        name = self.clean_name(body.get("name"))
+        role = self.clean_role(body.get("role") or AGENT_DEFAULT_ROLE)
+        machine = clean_text(body.get("machine"), "machine", empty_ok=True)[:80]
+        token = "td_" + secrets.token_urlsafe(32)
+        old = self.db.execute("SELECT * FROM agents WHERE name = ?", (name,)).fetchone()
+        if old and not old["revoked"]:
+            raise BadRequest(f"an agent called {name!r} is already on the desk")
+        with self.db:
+            if old:
+                self.db.execute("UPDATE agents SET role = ?, machine = ?, token_hash = ?, revoked = 0 WHERE id = ?",
+                                (role, machine, hash_secret(token), old["id"]))
+                agent_id = old["id"]
+            else:
+                agent_id = self.db.execute("INSERT INTO agents (name, role, machine, token_hash, created_at) VALUES (?,?,?,?,?)",
+                                           (name, role, machine, hash_secret(token), now())).lastrowid
+        return {"token": token, "agent": self._agent(self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone())}
+
+    def change_agent(self, agent_id, body):
+        row = self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone()
+        if row is None:
+            raise NotFound("no such agent")
+        role = self.clean_role(body["role"]) if "role" in body else row["role"]
+        revoked = int(bool(body["revoked"])) if "revoked" in body else row["revoked"]
+        with self.db:
+            # A revoked agent's token is forgotten: coming back means joining again
+            self.db.execute("UPDATE agents SET role = ?, revoked = ?, token_hash = CASE WHEN ? THEN NULL ELSE token_hash END WHERE id = ?",
+                            (role, revoked, revoked, agent_id))
+        return self._agent(self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone())
+
+    def person_role(self, person):
+        if person.get("owner"):
+            return "all"
+        row = self.db.execute("SELECT role FROM roles WHERE member = ?", (f"person:{person['id']}",)).fetchone()
+        return row["role"] if row else PEOPLE_DEFAULT_ROLE
+
+    def set_person_role(self, person_id, body):
+        person = people.get(person_id)
+        if person is None:
+            raise NotFound("no such person")
+        if person.get("owner"):
+            raise BadRequest("the owner always manages all tickets")
+        role = self.clean_role(body.get("role"))
+        with self.db:
+            self.db.execute("INSERT INTO roles (member, role) VALUES (?, ?) ON CONFLICT(member) DO UPDATE SET role = excluded.role",
+                            (f"person:{person_id}", role))
+        return {"id": person_id, "role": role}
 
 
 class Hub:
-    """The open pages' sockets, and a signal for agents waiting on comments."""
+    """The open pages' sockets (each with who is looking), and a signal for agents waiting on comments."""
 
     def __init__(self):
-        self.sockets = set()
+        self.sockets = {}
         self.comment_signal = asyncio.Event()
+        self.last_presence = None
 
     async def publish(self, message):
         data = json.dumps(message, ensure_ascii=False)
@@ -406,7 +695,7 @@ class Hub:
         )
         failed = [ws for ws, result in zip(sockets, results) if isinstance(result, BaseException)]
         for ws in failed:
-            self.sockets.discard(ws)
+            self.sockets.pop(ws, None)
             await ws.close()
         what = message.get("id") or message.get("ticket", {}).get("id")
         log.info("pushed %s #%s to %d of %d sockets", message["type"], what, len(sockets) - len(failed), len(sockets))
@@ -414,6 +703,72 @@ class Hub:
     def comment_arrived(self):
         self.comment_signal.set()
         self.comment_signal = asyncio.Event()
+
+    async def push_presence(self, force=False):
+        """The online board to every page, when it changed."""
+        board = presence.board()
+        data = json.dumps(board, sort_keys=True)
+        if force or data != self.last_presence:
+            self.last_presence = data
+            await self.publish({"type": "presence", **board})
+
+
+class Presence:
+    """Who is around, in memory: people with the page open, and agent sessions (an agent's --from name) with the
+    time they were last heard from, whether they are waiting on their inbox, and the ticket they are working on."""
+
+    def __init__(self):
+        self.sessions = {}
+
+    def _get(self, who):
+        key = (who.name, who.session)
+        if key not in self.sessions:
+            self.sessions[key] = {"agent": who.name, "session": who.session, "last": 0.0, "waiting": 0, "working": None}
+        return self.sessions[key]
+
+    def seen(self, who):
+        """Returns True when this session has just come online."""
+        entry = self._get(who)
+        stamp = datetime.now(timezone.utc).timestamp()
+        came = stamp - entry["last"] > ONLINE_SECONDS and not entry["waiting"]
+        entry["last"] = stamp
+        return came
+
+    def waiting(self, who, delta):
+        entry = self._get(who)
+        entry["waiting"] = max(0, entry["waiting"] + delta)
+        entry["last"] = datetime.now(timezone.utc).timestamp()
+
+    def work(self, who, ticket_id, note):
+        self._get(who)["working"] = {"ticket": ticket_id, "note": note, "since": now()}
+
+    def idle(self, who):
+        self._get(who)["working"] = None
+
+    def drop_ticket(self, ticket_id):
+        for entry in self.sessions.values():
+            if entry["working"] and entry["working"]["ticket"] == ticket_id:
+                entry["working"] = None
+
+    def board(self):
+        stamp = datetime.now(timezone.utc).timestamp()
+        agents = []
+        for key, e in list(self.sessions.items()):
+            age = stamp - e["last"]
+            if age > 86400 and not e["waiting"]:
+                del self.sessions[key]
+                continue
+            if e["working"] and age > QUIET_MINUTES * 60 and not e["waiting"]:
+                e["working"] = None  # gone quiet: no longer working on it
+            agents.append({"agent": e["agent"], "session": e["session"], "online": bool(e["waiting"]) or age <= ONLINE_SECONDS,
+                           "waiting": bool(e["waiting"]), "lastSeen": datetime.fromtimestamp(e["last"], timezone.utc).isoformat(timespec="seconds"),
+                           "working": e["working"]})
+        agents.sort(key=lambda a: (not a["online"], a["session"].lower()))
+        online = sorted({p for p in hub.sockets.values() if p})
+        return {"people": online, "agents": agents}
+
+
+presence = Presence()
 
 
 desk = None
@@ -569,11 +924,11 @@ def public_hostname():
 
 
 def allowed_hosts():
-    return LOCAL_HOSTS | {public_hostname()}
+    return LOCAL_HOSTS | {public_hostname()} | EXTRA_HOSTNAMES
 
 
 def allowed_origins():
-    return {"http://" + host for host in LOCAL_HOSTS} | {"https://" + public_hostname()}
+    return {"http://" + host for host in LOCAL_HOSTS} | {"https://" + h for h in {public_hostname()} | EXTRA_HOSTNAMES}
 
 
 def json_response(payload, status=200):
@@ -589,16 +944,59 @@ def through_tunnel(request):
     return request.host not in LOCAL_HOSTS or any(name in request.headers for name in TUNNEL_HEADERS)
 
 
+def session_name(request):
+    """An agent session's --from name, sent by the ticket command, for the online board."""
+    raw = request.headers.get("X-Ticket-From", "").strip()
+    return raw[:60] if raw and not any(unicodedata.category(c)[0] == "C" for c in raw) else None
+
+
+def person_who(person_id):
+    person = people.get(person_id) if person_id else None
+    if person is None:
+        return Who("person", person_id, "You", "all", owner=True)
+    return Who("person", person["id"], person["name"], desk.person_role(person), owner=bool(person.get("owner")))
+
+
 async def authorised(request):
     """The one login check. Every request passes here first: the page, the API, the socket, the CLI.
-    From this PC (loopback, a local Host, no Cloudflare headers) nothing more is asked.
-    Through the tunnel, a valid Cloudflare Access token for an allowed email is required."""
+    Agents: a token (Authorization: Bearer td_...) opens the agents' API under /api/agent/, from anywhere
+    (Cloudflare Access lets that path through; the token is the login). Asking to join needs nothing.
+    From this PC (loopback, a local Host, no Cloudflare headers) nothing more is asked: it is the owner,
+    and the ticket command with no token is "this PC", an agent that may do everything (as before tokens).
+    Through the tunnel, the page and its API need a valid Cloudflare Access token for an allowed email."""
     if request.remote not in LOOPBACK:
         return False, "not from this machine"
+    agent_path = request.path.startswith(AGENT_PREFIX)
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        if not agent_path:
+            return False, "a token opens only the agents' API"
+        row = desk.agent_by_token(auth[7:].strip())
+        if row is None:
+            return False, "unknown or revoked token"
+        who = Who("agent", row["id"], row["name"], row["role"], session=session_name(request))
+        request["who"], request["person"] = who, None
+        if presence.seen(who) and hub:
+            asyncio.get_running_loop().create_task(hub.push_presence())
+        if not row["last_seen"] or row["last_seen"][:16] != now()[:16]:
+            desk.touch_agent(row["id"])
+        return True, None
+    if agent_path and (request.path == AGENT_PREFIX + "join" or request.path.startswith(AGENT_PREFIX + "join/")):
+        request["who"], request["person"] = None, None  # anyone may ask; the owner decides
+        return True, None
     if not through_tunnel(request):
         owner = people.owner()
         request["person"] = owner["id"] if owner else None  # this PC is the owner's
+        if agent_path:  # the ticket command on this PC with no token, as before tokens
+            who = Who("agent", None, "this PC", "all", session=session_name(request) or "this PC")
+            if presence.seen(who) and hub:
+                asyncio.get_running_loop().create_task(hub.push_presence())
+        else:
+            who = person_who(request["person"])
+        request["who"] = who
         return True, None
+    if agent_path:
+        return False, "the agents' API needs a token: run ticket join"
     settings = access.load()
     if not settings:
         return False, "remote access is not configured"
@@ -613,6 +1011,7 @@ async def authorised(request):
         return False, type(e).__name__
     person = people.by_email(email) or people.owner()  # an access.json email with no profile is the owner's
     request["person"] = person["id"] if person else None
+    request["who"] = person_who(request["person"])
     return True, None
 
 
@@ -624,12 +1023,16 @@ async def guard(request, handler):
         return json_response({"error": "not signed in"}, 403)
     if request.host not in allowed_hosts():
         return json_response({"error": "wrong host"}, 403)
+    who = request.get("who")
+    if who and rank(who.role) < rank("read") and not request.path.startswith(AGENT_PREFIX + "join"):
+        return json_response({"error": "no role on this desk"}, 403)
     origin = request.headers.get("Origin")
     if origin is not None and origin not in allowed_origins() and (request.method != "GET" or request.path == "/ws"):
         log.warning("refused %s %s from origin %s", request.method, request.path, origin)
         return json_response({"error": "this request can only come from the desk or the ticket command"}, 403)
     # JSON only (a plain form from another site can't send it); files come as multipart, to the upload route alone
-    uploading = request.method == "POST" and request.path == "/api/uploads" and request.content_type == "multipart/form-data"
+    uploading = request.method == "POST" and request.path in ("/api/uploads", AGENT_PREFIX + "uploads") \
+        and request.content_type == "multipart/form-data"
     if request.method in ("POST", "PATCH", "DELETE") and request.content_type != "application/json" and not uploading:
         return json_response({"error": "this request can only come from the desk or the ticket command"}, 403)
     try:
@@ -638,6 +1041,8 @@ async def guard(request, handler):
         return json_response({"error": str(e)}, 400)
     except NotFound as e:
         return json_response({"error": str(e)}, 404)
+    except Forbidden as e:
+        return json_response({"error": str(e)}, 403)
 
 
 async def read_json(request):
@@ -668,8 +1073,9 @@ async def index(request):
 async def socket(request):
     ws = web.WebSocketResponse(heartbeat=HEARTBEAT_SECONDS)
     await ws.prepare(request)
-    hub.sockets.add(ws)
+    hub.sockets[ws] = request.get("person")
     log.info("socket open via %s (%d live)", request.host, len(hub.sockets))
+    await hub.push_presence()
 
     async def app_ping():
         while not ws.closed:
@@ -697,11 +1103,13 @@ async def socket(request):
             # What this page missed: newer than the last ticket it saw, still waiting in the tray.
             missed = [t["id"] for t in tickets if last is not None and t["id"] > last and t["state"] == "tray"]
             await ws.send_str(json.dumps({"type": "sync", "tickets": tickets, "missed": missed, "version": version}, ensure_ascii=False))
+            await ws.send_str(json.dumps({"type": "presence", **presence.board()}, ensure_ascii=False))
             log.info("socket hello, last seen #%s, %d missed", last, len(missed))
     finally:
         pinger.cancel()
-        hub.sockets.discard(ws)
+        hub.sockets.pop(ws, None)
         log.info("socket closed (%d live)", len(hub.sockets))
+        await hub.push_presence()
     return ws
 
 
@@ -713,6 +1121,10 @@ async def list_tickets(request):
     return json_response(desk.all())
 
 
+def who(request):
+    return request["who"]
+
+
 async def inbox(request):
     sender = request.query.get("from") or None
     try:
@@ -721,25 +1133,36 @@ async def inbox(request):
         raise BadRequest("wait must be a number of seconds")
     loop = asyncio.get_running_loop()
     deadline = loop.time() + max(wait, 0)
-    found = desk.inbox(sender)
-    while not found and loop.time() < deadline:
-        signal = hub.comment_signal
-        try:
-            await asyncio.wait_for(signal.wait(), deadline - loop.time())
-        except TimeoutError:
-            break
-        found = desk.inbox(sender)
+    me = who(request)
+    found = desk.inbox(sender, me)
+    if found or wait <= 0:
+        return json_response(found)
+    presence.waiting(me, +1)  # listening: online on the board while it waits
+    await hub.push_presence()
+    try:
+        while not found and loop.time() < deadline:
+            signal = hub.comment_signal
+            try:
+                await asyncio.wait_for(signal.wait(), deadline - loop.time())
+            except TimeoutError:
+                break
+            found = desk.inbox(sender, me)
+    finally:
+        presence.waiting(me, -1)
+        # Not pushed here: the next wait follows at once, and the board's tick notices one that didn't
     return json_response(found)
 
 
 async def create(request):
-    ticket = desk.create(await read_json(request))
+    who(request).need("create", "print tickets")
+    ticket = desk.create(await read_json(request), who(request))
     log.info("printed #%d", ticket["id"])
     await hub.publish({"type": "new", "ticket": ticket})
     return json_response(ticket, 201)
 
 
 async def open_ticket(request):
+    who(request).need("create", "open tickets")
     ticket = desk.open(await read_json(request), request.get("person"))
     log.info("owner opened #%d", ticket["id"])
     hub.comment_arrived()
@@ -757,19 +1180,28 @@ async def people_list(request):
 
 
 async def change(request):
-    ticket = desk.update(ticket_id(request), await read_json(request))
+    number = ticket_id(request)
+    desk.need_manage(desk.get(number), who(request))
+    ticket = desk.update(number, await read_json(request))
+    if ticket["state"] == "trash":
+        presence.drop_ticket(number)
+        await hub.push_presence()
+    if ticket["assignPending"]:
+        hub.comment_arrived()  # wakes the agent it was assigned to
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
 
 async def remove(request):
     number = ticket_id(request)
+    desk.need_manage(desk.get(number), who(request))
     desk.delete(number)
     await hub.publish({"type": "delete", "id": number})
     return json_response({"deleted": number})
 
 
 async def comment(request):
+    who(request).need("reply", "comment")
     ticket = desk.comment(ticket_id(request), await read_json(request), request.get("person"))
     hub.comment_arrived()
     await hub.publish({"type": "update", "ticket": ticket})
@@ -777,13 +1209,16 @@ async def comment(request):
 
 
 async def reply(request):
-    ticket = desk.reply(ticket_id(request), await read_json(request))
+    who(request).need("reply", "reply")
+    ticket = desk.reply(ticket_id(request), await read_json(request), who(request))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
 
 async def rewrite(request):
-    ticket = desk.rewrite(ticket_id(request), await read_json(request))
+    number = ticket_id(request)
+    desk.need_manage(desk.get(number), who(request))
+    ticket = desk.rewrite(number, await read_json(request))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
@@ -791,6 +1226,7 @@ async def rewrite(request):
 async def upload(request):
     """Files for a comment, a reply or a new ticket: multipart, each part a file, at most MAX_FILE each.
     Answers their ids; the comment that sends them takes them (JSON "files": [ids])."""
+    who(request).need("reply", "attach files")
     reader = await request.multipart()
     stored, temps = [], []
     pending = DATA / "files" / "pending"
@@ -845,9 +1281,113 @@ async def get_file(request):
 
 
 async def ack(request):
+    who(request).need("reply", "mark comments handled")
     ticket = desk.mark_handled(ticket_id(request))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
+
+
+# ── Agents: joining, who am I, working on, the online board ──
+async def ask_join(request):
+    answer = desk.ask_join(await read_json(request))
+    log.info("join request #%d", answer["id"])
+    await hub.publish({"type": "members"})
+    return json_response(answer, 201)
+
+
+async def poll_join(request):
+    body = await read_json(request)
+    answer = desk.poll_join(int(request.match_info["id"]), body.get("secret"))
+    if answer["status"] == "accepted":
+        log.info("join request #%s: token handed out", request.match_info["id"])
+        await hub.publish({"type": "members"})
+    return json_response(answer)
+
+
+async def whoami(request):
+    return json_response(who(request).public() | {"roleName": ROLE_NAMES.get(who(request).role)})
+
+
+async def working(request):
+    """An agent says what it is working on ({"ticket": N, "note": "..."}), or that it stopped ({"ticket": null})."""
+    body = await read_json(request)
+    me = who(request)
+    number = body.get("ticket")
+    if number is None:
+        presence.idle(me)
+    else:
+        if not isinstance(number, int) or isinstance(number, bool):
+            raise BadRequest("ticket must be a ticket number")
+        desk.get(number)
+        note = clean_text(body.get("note"), "note", empty_ok=True)[:120]
+        presence.work(me, number, note)
+    await hub.push_presence()
+    return json_response(presence.board())
+
+
+async def online(request):
+    board = presence.board()
+    names = {p["id"]: p["name"] for p in people.load()}
+    return json_response(board | {"names": names})
+
+
+def need_owner(request):
+    if not who(request).owner:
+        raise Forbidden("only the owner can manage who is on the desk")
+
+
+async def members(request):
+    """People and agents with their roles; the owner also sees the join requests waiting."""
+    me = who(request)
+    body = {"roles": ROLE_NAMES, "me": me.public(),
+            "people": [{"id": p["id"], "name": p["name"], "owner": bool(p.get("owner")), "role": desk.person_role(p)}
+                       for p in people.load()],
+            "agents": [a for a in desk.agents() if not a["revoked"] or me.owner]}
+    if me.owner:
+        body["joins"] = desk.joins()
+    return json_response(body)
+
+
+async def answer_join(request):
+    need_owner(request)
+    agent = desk.answer_join(int(request.match_info["id"]), await read_json(request))
+    await hub.publish({"type": "members"})
+    return json_response({"agent": agent})
+
+
+async def add_agent(request):
+    need_owner(request)
+    answer = desk.add_agent(await read_json(request))
+    await hub.publish({"type": "members"})
+    return json_response(answer, 201)
+
+
+async def change_agent(request):
+    need_owner(request)
+    agent = desk.change_agent(int(request.match_info["id"]), await read_json(request))
+    await hub.publish({"type": "members"})
+    return json_response(agent)
+
+
+async def change_person(request):
+    need_owner(request)
+    answer = desk.set_person_role(request.match_info["id"], await read_json(request))
+    await hub.publish({"type": "members"})
+    return json_response(answer)
+
+
+async def presence_tick(app):
+    """Every 15 s: the board again if someone went quiet or offline."""
+    async def tick():
+        while True:
+            await asyncio.sleep(15)
+            try:
+                await hub.push_presence()
+            except Exception:  # never let the board stop the desk
+                log.exception("presence tick failed")
+    task = asyncio.create_task(tick())
+    yield
+    task.cancel()
 
 
 async def startup(app):
@@ -864,7 +1404,32 @@ def make_app():
     app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
     app.on_startup.append(startup)
     app.on_shutdown.append(shutdown)
+    app.cleanup_ctx.append(presence_tick)
+    a = AGENT_PREFIX
+    # The agents' API: the same desk, token login (or this PC), everything an agent does under one path
     app.add_routes([
+        web.post(a + "join", ask_join),
+        web.post(a + r"join/{id:\d+}", poll_join),
+        web.get(a + "whoami", whoami),
+        web.get(a + "tickets", list_tickets),
+        web.post(a + "tickets", create),
+        web.get(a + "inbox", inbox),
+        web.patch(a + r"tickets/{id:\d+}", change),
+        web.post(a + r"tickets/{id:\d+}/reply", reply),
+        web.post(a + r"tickets/{id:\d+}/rewrite", rewrite),
+        web.post(a + r"tickets/{id:\d+}/ack", ack),
+        web.post(a + "uploads", upload),
+        web.get(a + r"files/{id:\d+}", get_file),
+        web.post(a + "working", working),
+        web.get(a + "online", online),
+        web.get(a + "members", members),
+    ])
+    app.add_routes([
+        web.get("/api/members", members),
+        web.post("/api/members/agents", add_agent),
+        web.patch(r"/api/members/agents/{id:\d+}", change_agent),
+        web.patch(r"/api/members/people/{id}", change_person),
+        web.post(r"/api/members/joins/{id:\d+}", answer_join),
         web.get("/", index),
         web.get("/ws", socket),
         web.get("/api/status", status),

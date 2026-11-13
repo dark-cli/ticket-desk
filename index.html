@@ -575,8 +575,53 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   .bar-select, .desktop-only { display: none !important; }
   #trash-list .ticket { opacity: 1; }
   .group-head { margin: 8px 4px -4px; font-size: 13px; }
+  .bar #online-btn { display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0 2px; padding: 0; border-color: transparent; border-radius: 10px; background: transparent; position: relative; }
+  .bar #online-btn::after { content: ""; position: absolute; inset: -4px; }
+  .bar #online-btn .label, .bar #online-btn .online-count { display: none; }
+  .bar #online-btn .online-dot { position: absolute; inset-block-start: 5px; inset-inline-end: 4px; }
+  .bar #online-btn .badge { position: absolute; inset-block-start: 0; inset-inline-end: -2px; }
+  .online-body { padding: 4px 18px 20px; }
+  .member { grid-template-columns: auto minmax(0, 1fr); }
+  .member .member-tools { grid-column: 2 / -1; grid-row: 3; justify-content: start; }
+  dialog#online { width: 100%; max-width: 100%; }
 }
+/* Who is online, and who may do what */
+#online-btn { display: inline-flex; align-items: center; gap: 6px; }
+#online-btn .ic { width: 18px; height: 18px; }
+.online-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 2px var(--bg); }
+.online-dot.off { background: var(--muted); opacity: .5; }
+.badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font: 700 10px/16px var(--ui); text-align: center; }
+#online { width: min(560px, calc(100vw - 32px)); }
+.online-body { display: grid; gap: 16px; padding: 6px 16px 18px; max-height: min(78vh, 760px); overflow-y: auto; }
+.online-body h3 { margin: 6px 0 6px; font-size: 12px; color: var(--muted); font-weight: 650; letter-spacing: .03em; }
+.member { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.member:last-child { border-bottom: 0; }
+.member .avatar { width: 28px; height: 28px; font-size: 11px; position: relative; overflow: visible; }
+.member .avatar img { border-radius: 50%; }
+.member .avatar .online-dot { position: absolute; inset-block-end: -1px; inset-inline-end: -1px; width: 9px; height: 9px; }
+.member .agent-avatar svg { width: 17px; height: 12px; }
+.member-name { font-weight: 600; overflow-wrap: anywhere; }
+.member-sub { grid-column: 2 / -1; font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
+.member-sub .work { color: var(--text); }
+.member-sub .work a { color: var(--accent); cursor: pointer; }
+.member-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: end; }
+.member-tools button, .member-tools select { min-height: 30px; font-size: 12px; }
+.hint { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.hint code { font-family: var(--mono); font-size: 11.5px; color: var(--text); overflow-wrap: anywhere; }
+.inline-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.inline-form input { flex: 1 1 160px; padding: 7px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui); min-width: 0; }
+#new-token textarea { width: 100%; font: 12px/1.4 var(--mono); padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); resize: none; }
+.assign-body { display: grid; gap: 12px; padding: 12px 14px 16px; }
+#assign-list { display: grid; gap: 4px; max-height: 50vh; overflow-y: auto; }
+#assign-list button { display: flex; align-items: center; gap: 10px; text-align: start; border: 0; min-height: 40px; }
+#assign-list button[aria-current="true"] { background: var(--panel); font-weight: 650; }
+#assign-list .avatar { width: 24px; height: 24px; font-size: 10px; }
+.assignee-tag { display: inline-flex; align-items: center; gap: 4px; font: 600 11px/18px var(--ui); color: var(--faded); white-space: nowrap; max-width: 16ch; overflow: hidden; }
+.assignee-tag .avatar { width: 16px; height: 16px; font-size: 7px; }
+.assignee-tag .agent-avatar svg { width: 10px; height: 7px; }
+.ticket.mine-to-do .paper { box-shadow: inset 5px 0 0 var(--kind, transparent), inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 #group-form { display: grid; gap: 10px; padding: 14px; }
+.composer.no-reply { display: none !important; }
 #group-form input { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui); }
 #group-form .row-actions { justify-content: end; }
 .settings-body label { display: flex; gap: 8px; align-items: center; }
@@ -590,6 +635,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   <span class="spacer"></span>
   <label class="bar-select">Group by <select class="group-by" aria-label="Group tickets by"></select></label>
   <button id="new-btn" type="button" class="primary" aria-label="New ticket"><span class="glyph">+</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span> New ticket</span></button>
+  <button id="online-btn" type="button" aria-label="Who is online"><span class="online-dot" aria-hidden="true"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg><span class="label">Online</span><span class="online-count"></span><span class="badge" id="join-badge" hidden></span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"><svg class="ic ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5l5 5M22 9.5l-5 5"/></svg><span class="label"></span></button>
   <button id="settings-btn" type="button" aria-label="Settings"><span class="glyph">⚙</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span> Settings</span></button>
@@ -688,6 +734,37 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
       <p id="account-who"></p>
       <div class="settings-row"><button id="sign-out" type="button" class="danger">Sign out</button></div>
     </div>
+  </div>
+</dialog>
+
+<dialog id="online" aria-labelledby="online-title">
+  <div class="panel-head"><h2 id="online-title">Online</h2><button id="online-close" type="button">Close</button></div>
+  <div class="online-body">
+    <section id="joins-box" hidden><h3>Asking to join</h3><div id="joins-list"></div></section>
+    <section><h3>People</h3><div id="people-list"></div></section>
+    <section><h3>Agents</h3><div id="agents-list"></div></section>
+    <section id="add-agent-box" hidden>
+      <h3>Add an agent</h3>
+      <p class="hint">Agents on another machine ask to join themselves: <code id="join-cmd"></code>. You accept them above. Or add one here and give it the token.</p>
+      <form id="add-agent-form" class="inline-form">
+        <input id="add-agent-name" placeholder="Name, e.g. laptop" autocomplete="off" maxlength="60" required>
+        <select id="add-agent-role" aria-label="Role"></select>
+        <button type="submit">Add</button>
+      </form>
+      <div id="new-token" hidden>
+        <p class="hint">The token, shown only now. On that machine run:</p>
+        <textarea id="new-token-cmd" readonly rows="3"></textarea>
+        <button type="button" id="copy-token">Copy</button>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="assign-dialog" aria-labelledby="assign-title">
+  <div class="panel-head"><h2 id="assign-title">Assign</h2><button id="assign-close" type="button">Close</button></div>
+  <div class="assign-body">
+    <div id="assign-list"></div>
+    <form id="assign-form" class="inline-form"><input id="assign-other" placeholder="Another agent's name (its --from)" list="assign-names" autocomplete="off" maxlength="60"><datalist id="assign-names"></datalist><button type="submit">Assign</button></form>
   </div>
 </dialog>
 
@@ -1211,8 +1288,9 @@ function build(t) {
 }
 // The buttons under a ticket, by where it is (drawn again only when it moves)
 function drawActions(el, t) {
-  if (el.dataset.state === t.state) return;
-  el.dataset.state = t.state;
+  const key = `${t.state}:${canManage(t)}:${canReply()}`;
+  if (el.dataset.drawn === key) return;
+  el.dataset.drawn = key;
   const fold = button('Open', () => setUnfolded(t.id, el.classList.contains('stub')));
   fold.classList.add('fold');
   const list = [fold];
@@ -1223,10 +1301,13 @@ function drawActions(el, t) {
       forGood.textContent = 'Really delete?';
       setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
     }, 'danger');
-    list.push(button('Restore', () => restore(t.id)), forGood);
+    if (canManage(t)) list.push(button('Restore', () => restore(t.id)), forGood);
   } else {
-    if (t.state === 'tray') { const keep = button('Keep on desk', () => keepOnDesk(t.id)); keep.classList.add('keep'); list.push(keep); }
-    list.push(button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
+    if (canManage(t)) {
+      if (t.state === 'tray') { const keep = button('Keep on desk', () => keepOnDesk(t.id)); keep.classList.add('keep'); list.push(keep); }
+      list.push(button('Trash', () => toTrash(t.id)));
+    }
+    if (canReply()) list.push(button('Comment', () => toggleComposer(el, true)));
   }
   el.querySelector('.actions').replaceChildren(...list);
   drawFold(el, t.id);
@@ -1241,7 +1322,11 @@ const STATUSES = {
   needs: 'Needs your answer', answered: 'Answered', seen: 'Seen by agent', read: 'Read', trashed: 'In the trash',
 };
 const STATUS_ORDER = Object.keys(STATUSES);
-function workingOn(t) { return null; } // who is working on it: filled in by the online board
+function workingOn(t) {
+  // Who is working on it, from the online board (an agent session's --from name)
+  const a = board.agents.find(a => a.working && a.working.ticket === t.id);
+  return a ? a.session : null;
+}
 function status(t) {
   if (t.state === 'trash') return 'trashed';
   if (workingOn(t)) return 'working';
@@ -1263,7 +1348,7 @@ function drawStatus(el, t) {
 }
 
 // ── Grouping and order in the lists ──────────────────────────────────
-const GROUP_BY = { none: 'Nothing', group: 'Group', from: 'Agent', kind: 'Kind', status: 'Status' };
+const GROUP_BY = { none: 'Nothing', group: 'Group', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status' };
 const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'DONE', 'FYI'];
 const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', DONE: 'Done', FYI: 'For your information' };
 let groupBy = GROUP_BY[store.get('td-group-by')] ? store.get('td-group-by') : 'none';
@@ -1274,6 +1359,7 @@ function groupOf(t) {
     case 'from': return t.from ? ['0' + t.from.toLowerCase(), t.from] : ['1', 'No agent'];
     case 'kind': return [String(KIND_ORDER.indexOf(t.kind)), KIND_NAMES[t.kind] || t.kind];
     case 'status': { const st = status(t); return [String(STATUS_ORDER.indexOf(st)).padStart(2, '0'), STATUSES[st]]; }
+    case 'assignee': return t.assignee ? [(t.assignee.id === me?.member ? '0' : '1') + t.assignee.name.toLowerCase(), t.assignee.id === me?.member ? `${t.assignee.name} (you)` : t.assignee.name] : ['2', 'Nobody'];
     default: return ['', ''];
   }
 }
@@ -1573,6 +1659,242 @@ async function loadPeople() {
     for (const [id, el] of els) { const t = tickets.get(id); if (t) { drawThread(el, t); drawOpener(el, t); } }
   } catch {}
 }
+// ── Members: who may do what (roles), the agents, join requests, and the online board ──
+const ROLE_ORDER = ['read', 'reply', 'create', 'own', 'all'];
+let me = null, roleNames = {}, members = { people: [], agents: [], joins: [] };
+let board = { people: [], agents: [] };
+const rank = role => ROLE_ORDER.indexOf(role);
+const canReply = () => !me || rank(me.role) >= rank('reply');
+const canCreate = () => !me || rank(me.role) >= rank('create');
+function canManage(t) {
+  if (!me || me.owner || rank(me.role) >= rank('all')) return true;
+  if (rank(me.role) < rank('own')) return false;
+  return (t.kind === 'OWNER' && t.openedBy?.person === me.id) || t.assignee?.id === me.member;
+}
+let seenJoins = null;
+async function loadMembers() {
+  try {
+    const answer = await api('GET', '/api/members');
+    me = answer.me; roleNames = answer.roles;
+    members = { people: answer.people, agents: answer.agents, joins: answer.joins || [] };
+  } catch { return; }
+  // Someone asks to join: the owner hears it and sees it on the Online button
+  const ids = members.joins.map(j => j.id);
+  if (seenJoins && me.owner) {
+    const fresh = members.joins.filter(j => !seenJoins.includes(j.id));
+    if (fresh.length) {
+      play('reply');
+      notify('An agent asks to join', fresh.map(j => j.name + (j.machine ? ` on ${j.machine}` : '')).join(', '), 'join');
+      toast(`${fresh[0].name} asks to join the desk`, { label: 'Review', run: openOnline });
+    }
+  }
+  seenJoins = ids;
+  $('#new-btn').hidden = !canCreate();
+  for (const [id, el] of els) { const t = tickets.get(id); if (t) { drawStub(el, t); el.querySelector('.composer').classList.toggle('no-reply', !canReply()); } }
+  drawOnlineButton();
+  if ($('#online').open) drawOnline();
+}
+function takeBoard(m) {
+  const before = JSON.stringify(board.agents.map(a => a.working && [a.session, a.working.ticket]));
+  board = { people: m.people || [], agents: m.agents || [] };
+  drawOnlineButton();
+  if ($('#online').open) drawOnline();
+  if (JSON.stringify(board.agents.map(a => a.working && [a.session, a.working.ticket])) !== before) {
+    for (const [id, el] of els) { const t = tickets.get(id); if (t) drawStatus(el, t); }
+    if (groupBy === 'status') arrangeAll();
+  }
+}
+function drawOnlineButton() {
+  const n = board.people.length + board.agents.filter(a => a.online).length;
+  $('#online-btn .online-count').textContent = n ? String(n) : '';
+  $('#online-btn .online-dot').classList.toggle('off', !n);
+  $('#online-btn').setAttribute('aria-label', `Online: ${n}` + (members.joins.length ? `, ${members.joins.length} asking to join` : ''));
+  $('#join-badge').hidden = !members.joins.length;
+  $('#join-badge').textContent = members.joins.length || '';
+}
+function memberPic(m) {
+  // A person's avatar, or the printer's mascot for an agent
+  if (m.kind === 'agent') { const box = mk('span', 'avatar agent-avatar'); box.append(mascot()); box.firstChild.removeAttribute('class'); return box; }
+  return avatar(people.get(m.id?.replace(/^person:/, '') || m.person));
+}
+function roleSelect(value, onChange) {
+  const sel = mk('select');
+  sel.setAttribute('aria-label', 'Role');
+  for (const r of ROLE_ORDER) { const o = mk('option', '', roleNames[r] || r); o.value = r; sel.append(o); }
+  sel.value = value;
+  if (onChange) sel.addEventListener('change', () => onChange(sel.value));
+  return sel;
+}
+const ago = iso => {
+  if (!iso) return 'never';
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  return s < 90 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : fmtShort(iso);
+};
+function showTicket(id) {
+  // From the board to the ticket: its tab or column, opened, in sight
+  $('#online').close();
+  const t = tickets.get(id), el = els.get(id);
+  if (!t || !el) return;
+  if (isPhone()) { showTab(t.state); setExpanded(id); }
+  else {
+    if (t.state === 'trash') $('#trash-panel').classList.add('open');
+    setUnfolded(id, true);
+    if (t.state === 'desk' && layout === 'canvas') {
+      const r = desk.getBoundingClientRect();
+      view.x = r.width / 2 - (t.x + el.offsetWidth / 2) * view.scale;
+      view.y = 80 - t.y * view.scale;
+      drawView();
+    } else el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  }
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+function workLine(a) {
+  const line = mk('div', 'work');
+  const t = tickets.get(a.working.ticket);
+  const link = mk('a', '', `#${a.working.ticket}${t ? ' ' + t.title : ''}`);
+  link.addEventListener('click', () => showTicket(a.working.ticket));
+  line.append(`${a.session} working on `, link, a.working.note ? ` (${a.working.note})` : '', ` · since ${fmtTime(a.working.since)}`);
+  return line;
+}
+function drawOnline() {
+  const owner = !!me?.owner;
+  // Join requests (the owner only)
+  $('#joins-box').hidden = !owner || !members.joins.length;
+  $('#joins-list').replaceChildren(...members.joins.map(j => {
+    const row = mk('div', 'member');
+    const role = roleSelect('own');
+    const tools = mk('div', 'member-tools');
+    tools.append(role, button('Accept', () => answerJoin(j.id, true, role.value), 'primary'), button('Refuse', () => answerJoin(j.id, false), 'danger'));
+    const sub = mk('div', 'member-sub');
+    sub.append(mk('span', '', `${j.machine ? 'On ' + j.machine + ' · ' : ''}asked ${ago(j.createdAt)}`));
+    if (j.note) sub.append(autoDir(mk('span', '', `“${j.note}”`)));
+    row.append(memberPic({ kind: 'agent' }), autoDir(mk('span', 'member-name', j.name)), tools, sub);
+    return row;
+  }));
+  // People
+  $('#people-list').replaceChildren(...members.people.map(p => {
+    const row = mk('div', 'member');
+    const pic = avatar(people.get(p.id));
+    const dot = mk('span', 'online-dot');
+    dot.classList.toggle('off', !board.people.includes(p.id));
+    pic.append(dot);
+    const tools = mk('div', 'member-tools');
+    if (owner && !p.owner) tools.append(roleSelect(p.role, role => api('PATCH', `/api/members/people/${encodeURIComponent(p.id)}`, { role }).catch(e => toast('Could not save: ' + e.message))));
+    else tools.append(mk('span', 'member-sub', p.owner ? 'Owner' : roleNames[p.role] || p.role));
+    const sub = mk('div', 'member-sub', board.people.includes(p.id) ? (p.id === me?.id ? 'Online (you)' : 'Online') : 'Not here');
+    row.append(pic, autoDir(mk('span', 'member-name', p.name)), tools, sub);
+    return row;
+  }));
+  // Agents: those with a token, and the sessions heard from (this PC's ticket command among them)
+  const byAgent = new Map();
+  for (const a of members.agents) byAgent.set(a.name, { agent: a, sessions: [] });
+  for (const s of board.agents) {
+    if (!byAgent.has(s.agent)) byAgent.set(s.agent, { agent: null, sessions: [] });
+    byAgent.get(s.agent).sessions.push(s);
+  }
+  const rows = [...byAgent.entries()].sort((x, y) => (y[1].sessions.some(s => s.online) - x[1].sessions.some(s => s.online)) || x[0].localeCompare(y[0]));
+  $('#agents-list').replaceChildren(...rows.map(([name, { agent, sessions }]) => {
+    const row = mk('div', 'member');
+    const pic = memberPic({ kind: 'agent' });
+    const live = sessions.some(s => s.online);
+    const dot = mk('span', 'online-dot'); dot.classList.toggle('off', !live); pic.append(dot);
+    const tools = mk('div', 'member-tools');
+    if (agent && owner) {
+      if (agent.revoked) tools.append(mk('span', 'member-sub', 'Revoked'));
+      else {
+        tools.append(roleSelect(agent.role, role => api('PATCH', `/api/members/agents/${agent.id}`, { role }).catch(e => toast('Could not save: ' + e.message))));
+        const revoke = button('Revoke', () => {
+          if (!revoke.dataset.sure) { revoke.dataset.sure = '1'; revoke.textContent = 'Really revoke?'; return; }
+          api('PATCH', `/api/members/agents/${agent.id}`, { revoked: true }).catch(e => toast('Could not save: ' + e.message));
+        }, 'danger');
+        tools.append(revoke);
+      }
+    } else tools.append(mk('span', 'member-sub', agent ? roleNames[agent.role] || agent.role : name === 'this PC' ? 'No token: this PC' : ''));
+    const sub = mk('div', 'member-sub');
+    const heard = sessions.reduce((best, s) => (!best || s.lastSeen > best ? s.lastSeen : best), agent?.lastSeen || null);
+    sub.append(mk('span', '', (live ? 'Online' : `Last seen ${ago(heard)}`) + (agent?.machine ? ` · ${agent.machine}` : '')
+      + (sessions.some(s => s.waiting) ? ' · listening for comments' : '')));
+    const others = sessions.filter(s => s.session !== name && s.online && !s.working).map(s => s.session);
+    if (others.length) sub.append(mk('span', '', 'Sessions: ' + others.join(', ')));
+    for (const s of sessions) if (s.working) sub.append(workLine(s));
+    row.append(pic, autoDir(mk('span', 'member-name', name)), tools, sub);
+    return row;
+  }));
+  if (!rows.length) $('#agents-list').replaceChildren(mk('p', 'hint', 'No agent has been heard from yet.'));
+  $('#add-agent-box').hidden = !owner;
+  $('#join-cmd').textContent = `ticket join ${location.origin} --name NAME`;
+  if (!$('#add-agent-role').options.length) $('#add-agent-role').replaceWith(Object.assign(roleSelect('own'), { id: 'add-agent-role' }));
+}
+async function answerJoin(id, accept, role) {
+  try { await api('POST', `/api/members/joins/${id}`, { accept, role }); toast(accept ? 'Accepted: the agent picks up its token by itself' : 'Refused'); }
+  catch (e) { toast('Could not answer: ' + e.message); }
+  loadMembers();
+}
+function openOnline() { loadMembers(); drawOnline(); $('#new-token').hidden = true; $('#online').showModal(); }
+$('#online-btn').addEventListener('click', openOnline);
+$('#online-close').addEventListener('click', () => $('#online').close());
+$('#add-agent-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    const answer = await api('POST', '/api/members/agents', { name: $('#add-agent-name').value.trim(), role: $('#add-agent-role').value });
+    $('#new-token-cmd').value = `mkdir -p ~/.config/ticket-desk && umask 077 && printf '{"url": "%s", "token": "%s"}\\n' '${location.origin}' '${answer.token}' > ~/.config/ticket-desk/config.json`;
+    $('#new-token').hidden = false;
+    $('#add-agent-name').value = '';
+    loadMembers();
+  } catch (err) { toast('Could not add: ' + err.message); }
+});
+$('#copy-token').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#new-token-cmd').value); toast('Copied'); } catch { $('#new-token-cmd').select(); }
+});
+$('#online').addEventListener('close', () => { $('#new-token-cmd').value = ''; $('#new-token').hidden = true; });
+
+// ── Assigning a ticket ───────────────────────────────────────────────
+let assignFor = null;
+function editAssignee(id) {
+  const t = tickets.get(id);
+  if (!t) return;
+  assignFor = id;
+  const choices = [
+    ...members.people.map(p => ({ id: `person:${p.id}`, kind: 'person', name: p.name })),
+    ...members.agents.filter(a => !a.revoked).map(a => ({ id: `agent:${a.name}`, kind: 'agent', name: a.name })),
+  ];
+  // Agent sessions (their --from names) as well: an inbox --from NAME gets what is assigned to agent:NAME
+  const sessions = [...new Set([...tickets.values()].map(v => v.from).filter(Boolean).concat(board.agents.map(a => a.session)))]
+    .filter(n => !choices.some(c => c.id === `agent:${n}`)).sort();
+  for (const n of sessions.slice(0, 12)) choices.push({ id: `agent:${n}`, kind: 'agent', name: n });
+  $('#assign-title').textContent = `Assign ${number(id)}`;
+  $('#assign-list').replaceChildren(...choices.map(c => {
+    const b = button('', () => saveAssignee(c.id));
+    b.append(memberPic(c), autoDir(mk('span', '', c.name)));
+    b.setAttribute('aria-current', String(t.assignee?.id === c.id));
+    return b;
+  }), Object.assign(button('Nobody', () => saveAssignee(null)), { ariaCurrent: String(!t.assignee) }));
+  $('#assign-names').replaceChildren(...sessions.map(n => { const o = mk('option'); o.value = n; return o; }));
+  $('#assign-other').value = '';
+  $('#assign-dialog').showModal();
+}
+function saveAssignee(value) {
+  const t = tickets.get(assignFor);
+  $('#assign-dialog').close();
+  if (!t || (t.assignee?.id || null) === value) return;
+  move(t, { assignee: value });
+}
+$('#assign-form').addEventListener('submit', e => { e.preventDefault(); const n = $('#assign-other').value.trim(); if (n) saveAssignee(`agent:${n}`); });
+$('#assign-close').addEventListener('click', () => $('#assign-dialog').close());
+function clickOnly(e, el) {
+  // Someone who may not move a ticket can still open it and write in it with a click
+  const start = { x: e.clientX, y: e.clientY };
+  const up = ev => {
+    removeEventListener('pointerup', up);
+    if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) return;
+    const id = Number(el.dataset.id);
+    if (el.classList.contains('stub')) setUnfolded(id, true);
+    else if (ev.target.closest?.('.head')) setUnfolded(id, false);
+    else if (canReply()) toggleComposer(el, true);
+  };
+  addEventListener('pointerup', up);
+}
+
 function avatar(person) {
   const box = mk('span', 'avatar');
   if (person?.avatar) { const img = mk('img'); img.src = person.avatar; img.alt = ''; box.append(img); }
@@ -1622,6 +1944,16 @@ function drawStub(el, t) {
   let tag = el.querySelector('.group-tag');
   if (t.group && !tag) { tag = mk('span', 'tag group-tag'); el.querySelector('.stub-time').before(tag); }
   if (tag) { tag.hidden = !t.group; tag.textContent = t.group || ''; tag.title = t.group ? `Group: ${t.group}` : ''; autoDir(tag); }
+  // Who it is assigned to, at the stub's foot
+  const meta = el.querySelector('.stub-meta');
+  let who = meta.querySelector('.assignee-tag');
+  if (!t.assignee) { who?.remove(); } else {
+    if (!who) { who = mk('span', 'assignee-tag'); meta.querySelector('.stub-chat').before(who); }
+    who.replaceChildren(memberPic(t.assignee), autoDir(mk('span', '', t.assignee.id === me?.member ? 'You' : t.assignee.name.split(' ')[0])));
+    who.title = `Assigned to ${t.assignee.name}`;
+  }
+  el.classList.toggle('mine-to-do', !!t.assignee && t.assignee.id === me?.member && t.state !== 'trash');
+  drawActions(el, t);
 }
 function drawThread(el, t) {
   drawStub(el, t);
@@ -1795,6 +2127,11 @@ function freeSpot() {
 function move(t, change) {
   if (change.state && change.state !== t.state && expandedId === t.id) collapse(t.id);
   const next = { ...t, ...change, state: change.state || t.state };
+  if ('assignee' in change) {
+    // Shown at once as the server will answer it: { id, kind, name }
+    const [kind, key] = (change.assignee || '').split(/:(.*)/s);
+    next.assignee = change.assignee ? { id: change.assignee, kind, name: kind === 'person' ? (people.get(key)?.name || key) : key } : null;
+  }
   if (change.front) next.z = Math.max(0, ...[...tickets.values()].map(v => v.z)) + 1;
   apply(next);
   send('PATCH', `/api/tickets/${t.id}`, change).then(apply, () => {});
@@ -1948,6 +2285,7 @@ drawView();
 // ── Dragging tickets (desktop only) ──────────────────────────────────
 function beginDrag(e, el) {
   if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre')) return;
+  if (!canManage(tickets.get(Number(el.dataset.id)) || {})) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
   if (el.classList.contains('open') && e.target.closest('.body, .thread')) return;
   if (e.pointerType === 'touch' && !e.target.closest('.head, .stub-top')) return;
   const id = Number(el.dataset.id);
@@ -2028,6 +2366,7 @@ function beginSwipe(e, el) {
   const id = Number(el.dataset.id), t = tickets.get(id);
   if (!t) return;
   const paper = el.querySelector('.paper'), hint = el.querySelector('.swipe-hint');
+  if (!canManage(t)) return; // only who may move it can swipe it
   const canKeep = t.state === 'tray';
   const x0 = e.clientX, y0 = e.clientY, width = el.offsetWidth;
   let mode = null, dx = 0;
@@ -2257,16 +2596,21 @@ function ticketMenu(id) {
   if (t.state === 'trash') { trashMenu(id); return; }
   const items = [];
   if (!isPhone()) items.push({ label: unfolded.has(id) ? 'Fold' : 'Open', run: () => setUnfolded(id, !unfolded.has(id)) });
-  if (t.state === 'tray') items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
-  if (t.state === 'desk') items.push({ label: 'Back to tray', run: () => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
+  const may = canManage(t);
+  if (t.state === 'tray' && may) items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
+  if (t.state === 'desk' && may) items.push({ label: 'Back to tray', run: () => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
   if (t.comments.length) items.push({ label: folded.has(id) ? `Show chat (${t.comments.length})` : 'Hide chat', run: () => setFolded(id, !folded.has(id)) });
-  items.push({ label: t.group ? `Group: ${t.group}…` : 'Put in a group…', run: () => editGroup(id) });
-  items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
+  if (canManage(t)) {
+    items.push({ label: t.group ? `Group: ${t.group}…` : 'Put in a group…', run: () => editGroup(id) });
+    items.push({ label: t.assignee ? `Assigned to ${t.assignee.name}…` : 'Assign to…', run: () => editAssignee(id) });
+  }
+  if (may) items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}${t.from ? '  ·  ' + t.from : ''}`, items);
 }
 function trashMenu(id) {
   const t = tickets.get(id);
   if (!t) return;
+  if (!canManage(t)) return;
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}`, [
     { label: 'Restore', run: () => restore(id) },
     { label: 'Delete for good', confirm: `Really delete? ${tapWord()} again`, danger: true, run: () => deleteForGood(id) },
@@ -2413,6 +2757,8 @@ function connect() {
     lastHeard = Date.now();
     const m = JSON.parse(e.data);
     if (m.type === 'ping') return;
+    if (m.type === 'presence') { takeBoard(m); return; }
+    if (m.type === 'members') { loadMembers(); return; }
     if (m.type === 'sync') {
       // The desk restarted with a new page: take it, unless you are writing something
       if (m.version && m.version !== PAGE_VERSION && PAGE_VERSION !== '__PAGE_' + 'VERSION__' && !writing()) { location.reload(); return; }
@@ -2451,6 +2797,7 @@ if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
   });
 }
 setLayout(layout);
+loadMembers();
 loadPeople();
 connect();
 setInterval(() => {

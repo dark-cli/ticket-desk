@@ -26,14 +26,36 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
     ticket inbox --wait [--from NAME]                          # block until a comment arrives, print it, exit
     ticket reply ID "text"                                     # answer on the ticket, marks its comments handled
     ticket ack ID                                              # mark its comments handled, no reply
+    ticket working ID ["what"] [--from NAME]                   # the desk shows you working on it
+    ticket idle [--from NAME]                                  # stopped (also cleared after 20 min of silence)
+    ticket assign ID person:ID|agent:NAME|none                 # assign a ticket
+    ticket online                                              # who is online, what they are working on
+    ticket join URL --name NAME [--note "why"]                 # ask a desk to let this machine in
+    ticket whoami                                              # which desk, as whom, with what role
 
-`inbox --from NAME` keeps to tickets printed with that `--from` name. The command exits non-zero with a clear message if the server isn't running.
+`inbox --from NAME` keeps to tickets printed with that `--from` name or assigned to `agent:NAME`; a ticket newly assigned to an agent reaches its inbox too. The command exits non-zero with a clear message if the server isn't running.
+
+The CLI talks only to the agents' API, `/api/agent/...`. It reads `~/.config/ticket-desk/config.json` (`{"url", "token"}`, written by `ticket join`, mode 600), or `TICKET_DESK_URL` and `TICKET_DESK_TOKEN`. With no token, a desk on this PC still answers it as "this PC", an agent that may do everything (what every local agent did before tokens).
+
+## Agents on other machines: join, tokens, roles
+
+1. On the agent's machine: `ticket join https://desk.kaleem.dev --name laptop --note "docs work"`. It asks the desk and waits.
+2. The owner sees it on the desk (Online, top right, a red badge, a chime and a notice), picks a role and clicks Accept.
+3. The waiting command collects its token (handed out once, kept on the desk only as a SHA-256 hash) and saves it. Every later command on that machine uses it.
+
+Or the owner adds an agent himself in Online > Add an agent: the token is shown once with the command that saves it. Revoke (Online) forgets the token at once.
+
+Roles, for agents and people (the owner sets them in Online; the owner himself always manages all): Read only · Read and reply · Create tickets · Manage own tickets (move, trash, group, assign, rewrite the tickets they printed or opened, or that are assigned to them) · Manage all tickets. Agents join with Manage own tickets unless the owner picks another; teammates in `people.json` keep Manage all tickets until he changes it.
+
+Online board (Online): the people with the desk open, every agent with its sessions (their `--from` names), online when heard from in the last 3 minutes or while it waits in `inbox --wait`, and what each is working on (`ticket working`), with a link to the ticket. A ticket being worked on shows "NAME working" with a pulsing dot. Presence lives in memory: a restart clears it until agents speak again.
+
+**Cloudflare:** the page stays behind Cloudflare Access. Agents can't sign in there, so the agents' API needs its own way through: in Zero Trust > Access > Applications, add a self-hosted application for `desk.kaleem.dev` with the path `api/agent`, and give it one policy with the action **Bypass** (include: Everyone). Cloudflare picks the most specific path, so the rest of the desk keeps its login. The desk itself refuses `/api/agent/` through the tunnel without a valid token (only asking to join is open), and a token opens nothing outside `/api/agent/`. Behind another proxy, list its public names in `TICKET_DESK_HOSTNAMES`.
 
 ## The page
 
 Desktop: every new ticket (an agent's or one you open) prints into the Tray column, with a printer sound as long as its paper. Tickets are folded stubs, like the phone's: click one to open it, click its head or Fold to fold it; right click for its menu. Drag one onto the desk, back to the tray, or onto Trash. The desk is a free canvas (zoom with ctrl + wheel, a pinch or − / + / Reset; pan with the wheel, by dragging empty desk, or with the middle button from anywhere; Tidy lines the tickets up in columns) or a Grid (the button in the desk's corner, or Settings). Every action also has a button.
 
-Each ticket shows its kind in colour (a stripe and its stamp: URGENT red, ASK amber, DONE green, FYI grey, sent to an agent purple) and a status chip worked out from its chat: New, New reply, Waiting for agent, Agent working, Needs your answer, Answered, Seen by agent, Read, In the trash. Group by (top bar, or Settings) sorts every list into headed groups: a ticket's own group (its menu, the New ticket window, or `ticket print --group`), the agent, the kind or the status. The trash shows the tickets themselves, greyed, with Restore and Delete for good. An agent's reply or a teammate's comment chimes; your own comment makes a short swish.
+Each ticket shows its kind in colour (a stripe and its stamp: URGENT red, ASK amber, DONE green, FYI grey, sent to an agent purple) and a status chip worked out from its chat: New, New reply, Waiting for agent, Agent working, Needs your answer, Answered, Seen by agent, Read, In the trash. Group by (top bar, or Settings) sorts every list into headed groups: a ticket's own group (its menu, the New ticket window, or `ticket print --group`), the agent, the kind or the status. The trash shows the tickets themselves, greyed, with Restore and Delete for good. An agent's reply or a teammate's comment chimes; your own comment makes a short swish. Right click > Assign to gives a ticket to a person or an agent (its tag shows at the stub's foot; your own are outlined), and Group by can group by who it is assigned to.
 
 Phone: Tray, Desk and Trash tabs, no dragging. Tap a ticket to open it; Keep, Trash and Comment are big buttons at the bottom.
 

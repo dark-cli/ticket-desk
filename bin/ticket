@@ -3,6 +3,9 @@
 import json
 import mimetypes
 import os
+import socket
+import stat
+import time
 import uuid
 from pathlib import Path
 import sys
@@ -11,15 +14,35 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-BASE = os.environ.get("TICKET_DESK_URL", "http://127.0.0.1:4747").rstrip("/")
+# Which desk and who we are: ~/.config/ticket-desk/config.json ({"url": ..., "token": ...}, written by `ticket join`),
+# or TICKET_DESK_URL and TICKET_DESK_TOKEN. With no token, a desk on this PC still answers (as "this PC").
+CONFIG = Path(os.environ.get("TICKET_DESK_CONFIG") or Path.home() / ".config" / "ticket-desk" / "config.json")
+LOCAL = "http://127.0.0.1:4747"
+
+
+def load_config():
+    try:
+        raw = json.loads(CONFIG.read_text())
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+SETTINGS = load_config()
+BASE = (os.environ.get("TICKET_DESK_URL") or SETTINGS.get("url") or LOCAL).rstrip("/")
+TOKEN = os.environ.get("TICKET_DESK_TOKEN") or (SETTINGS.get("token") if (SETTINGS.get("url") or LOCAL).rstrip("/") == BASE else None)
+API = BASE + "/api/agent"
+IS_LOCAL = urllib.parse.urlsplit(BASE).hostname in ("127.0.0.1", "localhost", "::1")
 # The desk's data folder on this machine (the container mounts ./data): attachments are opened there in place
 DATA = Path(os.environ.get("TICKET_DESK_DATA") or Path(__file__).resolve().parent.parent / "data")
 DOWNLOADS = Path.home() / ".cache" / "ticket-desk" / "files"
 MAX_FILE = 20 * 1024 * 1024
 LONG_POLL = 30
 KINDS = ("URGENT", "ASK", "DONE", "FYI")
-# The desk is on this machine: never send it through a proxy from the environment.
-OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+ROLES = ("read", "reply", "create", "own", "all")
+# A desk on this machine is never reached through a proxy from the environment; a remote one may be.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({})) if IS_LOCAL else urllib.request.build_opener()
+SESSION = os.environ.get("TICKET_FROM")  # this session's --from name, sent along for the online board
 
 USAGE = """usage:
   ticket print KIND "Title" ["Line" ...] [--from NAME] [--group NAME]
@@ -30,8 +53,15 @@ USAGE = """usage:
   ticket ack ID                                          mark its comments handled with no reply
   ticket update ID "Title" ["Line" ...]                  rewrite a ticket's title and lines (a tracker ticking its parts)
   ticket status [ID ...] [--from NAME]                   where tickets are now: tray, desk or trash
+  ticket working ID ["what"] [--from NAME]               show on the desk that you are working on #ID
+  ticket idle [--from NAME]                              you stopped (also cleared when you go quiet)
+  ticket assign ID WHO                                   assign: person:ID, agent:NAME, or none
+  ticket online                                          who is online and what they are working on
+  ticket join URL --name NAME [--note "why"]             ask a desk to let this machine's agents in; once the
+                                                         owner accepts, its token is saved for every command
+  ticket whoami                                          which desk, as whom, with what role
 
---from on inbox: only tickets printed with that --from name.
+--from on inbox: only tickets printed with that --from name, or assigned to agent:NAME.
 Attachments on the owner's comments are listed with a path on this machine you can open (images too).
 --wait: block until a comment arrives, print it and exit."""
 
@@ -41,10 +71,29 @@ def fail(message, code=1):
     sys.exit(code)
 
 
-def call(method, path, body=None, timeout=10):
+def headers(extra=None):
+    h = {"User-Agent": "ticket-cli"}
+    if TOKEN:
+        h["Authorization"] = f"Bearer {TOKEN}"
+    if SESSION:
+        h["X-Ticket-From"] = SESSION
+    return h | (extra or {})
+
+
+def explain(status, detail):
+    if status == 403 and detail == "not signed in":
+        if TOKEN:
+            return (f"the desk at {BASE} refused this machine's token (revoked or unknown).\n"
+                    f"Ask again with: ticket join {BASE} --name NAME")
+        return f"the desk at {BASE} needs a token for this machine: ticket join {BASE} --name NAME"
+    return detail
+
+
+def call(method, path, body=None, timeout=10, quiet=False):
+    """One request to the agents' API (path under /api/agent)."""
     data = None if body is None else json.dumps(body).encode()
-    headers = {} if body is None else {"Content-Type": "application/json"}
-    request = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+    request = urllib.request.Request(API + path, data=data, method=method,
+                                     headers=headers({} if body is None else {"Content-Type": "application/json"}))
     try:
         with OPENER.open(request, timeout=timeout) as response:
             return json.load(response)
@@ -53,11 +102,15 @@ def call(method, path, body=None, timeout=10):
             detail = json.load(e).get("error", str(e))
         except ValueError:
             detail = str(e)
-        fail(detail)
+        if quiet:
+            raise
+        fail(explain(e.code, detail))
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        if quiet:
+            raise
         fail(
             f"the Ticket Desk server isn't responding at {BASE} ({getattr(e, 'reason', e)}).\n"
-            "Start it with: docker start ticket-desk  (or docker compose up -d in ~/dev/ticket-desk)"
+            + ("Start it with: docker start ticket-desk  (or docker compose up -d in ~/dev/ticket-desk)" if IS_LOCAL else "")
         )
 
 
@@ -109,8 +162,8 @@ def upload(paths):
                  f"Content-Type: {kind}\r\n\r\n").encode()
         body += path.read_bytes() + b"\r\n"
     body += f"--{boundary}--\r\n".encode()
-    request = urllib.request.Request(BASE + "/api/uploads", data=bytes(body), method="POST",
-                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    request = urllib.request.Request(API + "/uploads", data=bytes(body), method="POST",
+                                     headers=headers({"Content-Type": f"multipart/form-data; boundary={boundary}"}))
     try:
         with OPENER.open(request, timeout=120) as response:
             return [f["id"] for f in json.load(response)]
@@ -119,7 +172,7 @@ def upload(paths):
             detail = json.load(e).get("error", str(e))
         except ValueError:
             detail = str(e)
-        fail(detail)
+        fail(explain(e.code, detail))
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
         fail(f"the Ticket Desk server isn't responding at {BASE} ({getattr(e, 'reason', e)})")
 
@@ -134,12 +187,13 @@ def human_size(size):
 def local_file(f):
     """Where an attachment is on this machine: in the desk's data folder, or else fetched once into ~/.cache."""
     here = DATA / f["path"]
-    if here.is_file():
+    if IS_LOCAL and here.is_file():
         return here
     target = DOWNLOADS / f"{f['id']}-{Path(f['path']).name.split('-', 1)[-1]}"
     if not target.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
-        with OPENER.open(BASE + f["url"], timeout=60) as response:
+        request = urllib.request.Request(f"{API}/files/{f['id']}", headers=headers())
+        with OPENER.open(request, timeout=60) as response:
             target.write_bytes(response.read())
     return target
 
@@ -149,7 +203,7 @@ def show_files(comment, indent):
         try:
             where = local_file(f)
         except (OSError, urllib.error.URLError) as e:
-            where = f"(not fetched: {e}) {BASE}{f['url']}"
+            where = f"(not fetched: {e}) {API}/files/{f['id']}"
         kind = "image" if f.get("image") else "file"
         print(f"{indent}[attached {kind}: {f['name']}, {human_size(f['size'])}] {where}")
 
@@ -203,7 +257,9 @@ def show_ticket(ticket):
     bar = "=" * 72
     print(bar)
     opener = ticket.get("openedBy") or {}
-    if ticket["kind"] == "OWNER" and len(pending) == len(ticket["comments"]):
+    if ticket.get("assignPending") and not pending:
+        print(f"TICKET #{number} WAS ASSIGNED TO YOU ({ticket['assignee']['name']})")
+    elif ticket["kind"] == "OWNER" and len(pending) == len(ticket["comments"]):
         print(f"{writer(opener)} OPENED TICKET #{number} FOR YOU: a new request")
     else:
         names = sorted({writer(c) for c in pending})
@@ -222,7 +278,9 @@ def show_ticket(ticket):
     print()
     print(f"--- the ticket it is about: #{number} [{ticket['kind']}] printed {local_time(ticket['createdAt'])}"
           + (f" by {ticket['from']}" if ticket["from"] else "")
-          + f", now in: {ticket['state']} ---")
+          + f", now in: {ticket['state']}"
+          + (f", assigned to {ticket['assignee']['name']}" if ticket.get("assignee") else "")
+          + (f", group {ticket['group']}" if ticket.get("group") else "") + " ---")
     print(ticket["title"])
     for line in ticket["lines"]:
         print(line)
@@ -242,8 +300,17 @@ def show_ticket(ticket):
     print()
 
 
-def cmd_print(args):
+def from_option(args):
+    """--from NAME: also this session's name on the online board."""
+    global SESSION
     sender = take_option(args, "--from")
+    if sender:
+        SESSION = sender
+    return sender
+
+
+def cmd_print(args):
+    sender = from_option(args)
     group = take_option(args, "--group")
     args = only_positional(args)
     if len(args) < 2:
@@ -251,20 +318,20 @@ def cmd_print(args):
     kind = args[0].upper()
     if kind not in KINDS:
         fail(f"KIND must be one of {', '.join(KINDS)}, not {args[0]!r}", 2)
-    ticket = call("POST", "/api/tickets", {"kind": kind, "title": args[1], "lines": args[2:], "from": sender or "",
+    ticket = call("POST", "/tickets", {"kind": kind, "title": args[1], "lines": args[2:], "from": sender or "",
                                          "group": group or ""})
     print(ticket["id"])
 
 
 def cmd_inbox(args):
     wait = take_flag(args, "--wait")
-    sender = take_option(args, "--from")
+    sender = from_option(args)
     if only_positional(args):
         fail(f"inbox takes no other arguments\n{USAGE}", 2)
     query = {"from": sender} if sender else {}
     if wait:
         query["wait"] = LONG_POLL
-    path = "/api/inbox?" + urllib.parse.urlencode(query)
+    path = "/inbox?" + urllib.parse.urlencode(query)
     while True:
         found = call("GET", path, timeout=LONG_POLL + 15)
         if found or not wait:
@@ -282,21 +349,22 @@ def cmd_reply(args):
         fail(f'reply needs an ID and one quoted text\n{USAGE}', 2)
     number = ticket_id(args[0])
     files = upload(attach) if attach else []
-    ticket = call("POST", f"/api/tickets/{number}/reply", {"text": args[1] if len(args) == 2 else "", "files": files})
+    ticket = call("POST", f"/tickets/{number}/reply", {"text": args[1] if len(args) == 2 else "", "files": files})
     print(f"Replied on ticket #{number}" + (f" with {len(files)} file(s)." if files else "."))
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
 
 
 def cmd_status(args):
-    sender = take_option(args, "--from")
+    sender = from_option(args)
     numbers = {ticket_id(a) for a in only_positional(args)}
-    tickets = [t for t in call("GET", "/api/tickets")
+    tickets = [t for t in call("GET", "/tickets")
                if (not numbers or t["id"] in numbers) and (sender is None or t["from"] == sender)]
     for missing in sorted(numbers - {t["id"] for t in tickets}):
         print(f"#{missing}  deleted or not found")
     for t in sorted(tickets, key=lambda t: t["id"]):
-        print(f"#{t['id']}  {t['state']:<5}  [{t['kind']}] {t['title']}")
+        extra = (f"  -> {t['assignee']['name']}" if t.get("assignee") else "") + (f"  ({t['group']})" if t.get("group") else "")
+        print(f"#{t['id']}  {t['state']:<5}  [{t['kind']}] {t['title']}{extra}")
 
 
 def cmd_ack(args):
@@ -304,7 +372,7 @@ def cmd_ack(args):
     if len(args) != 1:
         fail(f"ack needs an ID\n{USAGE}", 2)
     number = ticket_id(args[0])
-    call("POST", f"/api/tickets/{number}/ack", {})
+    call("POST", f"/tickets/{number}/ack", {})
     print(f"Comments on ticket #{number} marked handled.")
 
 
@@ -313,14 +381,107 @@ def cmd_update(args):
     if len(args) < 2:
         fail(f'update needs an ID and a title\n{USAGE}', 2)
     number = ticket_id(args[0])
-    ticket = call("POST", f"/api/tickets/{number}/rewrite", {"title": args[1], "lines": args[2:]})
+    ticket = call("POST", f"/tickets/{number}/rewrite", {"title": args[1], "lines": args[2:]})
     print(f"Ticket #{number} rewritten.")
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
 
 
+def cmd_working(args):
+    from_option(args)
+    args = only_positional(args)
+    if not 1 <= len(args) <= 2:
+        fail(f'working needs an ID and, if you like, a short "what"\n{USAGE}', 2)
+    number = ticket_id(args[0])
+    call("POST", "/working", {"ticket": number, "note": args[1] if len(args) == 2 else ""})
+    print(f"The desk shows you working on #{number}. When you stop: ticket idle" + (f" --from {SESSION}" if SESSION else ""))
+
+
+def cmd_idle(args):
+    from_option(args)
+    if only_positional(args):
+        fail(f"idle takes only --from\n{USAGE}", 2)
+    call("POST", "/working", {"ticket": None})
+    print("No longer working on a ticket.")
+
+
+def cmd_assign(args):
+    args = only_positional(args)
+    if len(args) != 2:
+        fail(f"assign needs an ID and WHO (person:ID, agent:NAME or none)\n{USAGE}", 2)
+    number = ticket_id(args[0])
+    to = None if args[1].lower() in ("none", "nobody", "-") else args[1]
+    ticket = call("PATCH", f"/tickets/{number}", {"assignee": to})
+    print(f"#{number} assigned to {ticket['assignee']['name']}." if ticket.get("assignee") else f"#{number} is assigned to nobody.")
+
+
+def cmd_online(args):
+    if only_positional(args):
+        fail(f"online takes no arguments\n{USAGE}", 2)
+    board = call("GET", "/online")
+    tickets = {t["id"]: t for t in call("GET", "/tickets")}
+    names = board.get("names", {})
+    print("People online: " + (", ".join(names.get(p, p) for p in board["people"]) or "nobody"))
+    for a in board["agents"]:
+        state = "waiting for comments" if a["waiting"] else ("online" if a["online"] else f"last seen {local_time(a['lastSeen'])}")
+        line = f"  {a['session']}" + (f" ({a['agent']})" if a["agent"] != a["session"] else "") + f": {state}"
+        work = a.get("working")
+        if work:
+            title = tickets.get(work["ticket"], {}).get("title", "")
+            line += f", working on #{work['ticket']} {title}" + (f" ({work['note']})" if work.get("note") else "")
+        print(line)
+
+
+def save_config(url, token):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    temp = CONFIG.with_suffix(".tmp")
+    temp.write_text(json.dumps({"url": url, "token": token}, indent=2) + "\n")
+    temp.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    temp.replace(CONFIG)
+
+
+def cmd_join(args):
+    """Asks the desk at URL to let this machine's agents in, waits for the owner, and keeps the token it gets."""
+    global BASE, API, TOKEN
+    name = take_option(args, "--name")
+    note = take_option(args, "--note") or ""
+    args = only_positional(args)
+    if len(args) > 1 or not name:
+        fail(f"join needs the desk's URL and --name NAME\n{USAGE}", 2)
+    BASE = (args[0] if args else BASE).rstrip("/")
+    API, TOKEN = BASE + "/api/agent", None
+    asked = call("POST", "/join", {"name": name, "machine": socket.gethostname(), "note": note})
+    print(f"Asked {BASE} to join as {name!r}. Waiting for the owner to accept it on the desk (Online, top right)...")
+    deadline = time.monotonic() + 30 * 60
+    while time.monotonic() < deadline:
+        time.sleep(4)
+        try:
+            answer = call("POST", f"/join/{asked['id']}", {"secret": asked["secret"]}, quiet=True)
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            continue  # the desk restarting: keep asking
+        if answer["status"] == "accepted":
+            save_config(BASE, answer["token"])
+            agent = answer["agent"]
+            print(f"Joined as {agent['name']} with the role {agent['role']!r}. The token is saved in {CONFIG}"
+                  " (only you can read it); every ticket command on this machine uses it now.")
+            return
+        if answer["status"] in ("refused", "delivered"):
+            fail("the owner refused the request (or it expired)." if answer["status"] == "refused"
+                 else "this request's token was already handed out.")
+    fail("no answer in 30 minutes: ask again later.")
+
+
+def cmd_whoami(args):
+    if only_positional(args):
+        fail(f"whoami takes no arguments\n{USAGE}", 2)
+    me = call("GET", "/whoami")
+    how = "a token" if TOKEN else "no token (this PC)"
+    print(f"{BASE} as {me['name']} ({me['kind']}), role: {me.get('roleName') or me['role']}, with {how}.")
+
+
 COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "status": cmd_status,
-            "update": cmd_update}
+            "update": cmd_update, "working": cmd_working, "idle": cmd_idle, "assign": cmd_assign, "online": cmd_online,
+            "join": cmd_join, "whoami": cmd_whoami}
 
 
 def main():
