@@ -226,7 +226,8 @@ class Desk:
         # its group, the agent (token) that printed or replied, who it is assigned to and whether that agent has seen it
         for table, column, kind in (("comments", "person", "TEXT"), ("tickets", "opened_by", "TEXT"), ("tickets", "grp", "TEXT"),
                                     ("tickets", "agent_id", "INTEGER"), ("tickets", "assignee", "TEXT"),
-                                    ("tickets", "assign_pending", "INTEGER NOT NULL DEFAULT 0"), ("comments", "agent_id", "INTEGER")):
+                                    ("tickets", "assign_pending", "INTEGER NOT NULL DEFAULT 0"), ("comments", "agent_id", "INTEGER"),
+                                    ("tickets", "pos", "REAL")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -354,6 +355,7 @@ class Desk:
             "from": row["sender"], "createdAt": row["created_at"], "state": row["state"],
             "x": row["x"], "y": row["y"], "z": row["z"], "trashedAt": row["trashed_at"],
             "group": row["grp"] or "",
+            "pos": row["pos"],
             "assignee": self._assignee(row["assignee"]), "assignPending": bool(row["assign_pending"]),
             "agentId": row["agent_id"], "agentName": self._agent_name(row["agent_id"]),
             "comments": self._comments(row["id"]),
@@ -435,6 +437,11 @@ class Desk:
                 if not valid or not math.isfinite(value):
                     raise BadRequest(f"{name} must be a number")
         x, y = body.get("x", ticket["x"]), body.get("y", ticket["y"])
+        pos = ticket["pos"]
+        if "pos" in body:  # its place in its grid column (the owner's order)
+            pos = body["pos"]
+            if pos is not None and (not isinstance(pos, (int, float)) or isinstance(pos, bool) or not math.isfinite(pos)):
+                raise BadRequest("pos must be a number")
         if state == "desk" and (x is None or y is None):
             raise BadRequest("a ticket on the desk needs x and y")
         z = ticket["z"]
@@ -452,8 +459,8 @@ class Desk:
             trashed = None
         with self.db:
             self.db.execute(
-                "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=?, grp=?, assignee=?, assign_pending=? WHERE id=?",
-                (state, x, y, z, trashed, group, assignee, pending, ticket_id),
+                "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=?, grp=?, assignee=?, assign_pending=?, pos=? WHERE id=?",
+                (state, x, y, z, trashed, group, assignee, pending, pos, ticket_id),
             )
         return self.get(ticket_id)
 

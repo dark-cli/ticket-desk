@@ -516,7 +516,19 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .kind-DONE { --kind: #12a150; --on-kind: #fff; }
 .kind-FYI { --kind: #5d6b82; --on-kind: #fff; }
 .kind-OWNER { --kind: #7a5af8; --on-kind: #fff; }
-.ticket .paper { box-shadow: inset 5px 0 0 var(--kind, transparent); }
+.ticket .paper { box-shadow: inset 5px 0 0 var(--kind, transparent); zoom: var(--text-zoom, 1); }
+/* Text size and ticket width: a small window from the Aa button, kept per browser */
+.phone-only { display: none; }
+#look {
+  margin: 0; inset: auto auto 70px 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--raised); color: var(--text); box-shadow: 0 12px 30px rgba(0,0,0,.2); display: none; gap: 10px; width: 280px;
+}
+#look:popover-open { display: grid; }
+#look label { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 12px; color: var(--muted); }
+#look input { grid-column: 1 / -1; width: 100%; }
+#look output { font-variant-numeric: tabular-nums; color: var(--text); }
+#look button { justify-self: end; }
+.look-btn { font-weight: 700; }
 .ticket .stub-mark { background: var(--kind) !important; border-color: var(--kind) !important; color: var(--on-kind) !important; }
 .ticket .mark { color: var(--kind); }
 /* Status: where the ticket stands, one chip on the stub and on the open receipt */
@@ -549,16 +561,24 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   #trash-list { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 14px 14px 30px; }
   #trash-list .actions { opacity: 1; }
   #tray .group-head, #trash-list .group-head { align-self: stretch; padding-inline: 4px; }
-  /* Grid: the desk as a scrolling grid of stubs instead of the free canvas */
-  #desk.grid { overflow-y: auto; cursor: default; background-image: none; }
+  /* Grid: the phone's list of stubs in several columns, one per group; tickets stack, an open one pushes the rest down */
+  #desk.grid { cursor: default; background-image: none; }
   #desk.grid #plane {
-    position: static; transform: none !important; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
-    justify-content: center; align-items: start; gap: 18px; padding: 18px 18px 90px;
+    position: absolute; inset: 0; transform: none !important; overflow: auto; overscroll-behavior: contain;
+    display: flex; align-items: flex-start; gap: 18px; padding: 14px 18px 90px;
   }
-  #desk.grid #plane .ticket { position: relative !important; left: auto !important; top: auto !important; z-index: auto !important; width: 100%; max-width: var(--ticket-width); justify-self: center; }
-  #desk.grid #plane { padding-inline: 12px; gap: 16px 14px; }
+  .grid-col { flex: none; width: var(--ticket-width); display: flex; flex-direction: column; gap: 10px; }
+  .col-head { margin: 0; display: flex; gap: 6px; align-items: baseline; font: 650 12px/1.3 var(--ui); color: var(--muted); letter-spacing: .03em; padding: 2px 4px; border-radius: 6px; }
+  .grid-col[data-group]:not([data-group=""]) .col-head { cursor: text; }
+  .grid-col[data-group]:not([data-group=""]) .col-head:hover { background: var(--panel); }
+  .col-head .count { font-weight: 400; }
+  .col-list { display: flex; flex-direction: column; gap: 16px; min-height: 120px; padding-bottom: 20px; }
+  .new-col { opacity: .75; }
+  .new-col .col-list { min-height: 200px; border: 2px dashed var(--line); border-radius: 12px; padding: 0; }
+  .col-hint { margin: -190px 16px 0; color: var(--muted); font-size: 12px; text-align: center; pointer-events: none; }
+  .drop-mark { height: 4px; border-radius: 2px; background: var(--accent); margin: -10px 0; }
+  #desk.grid #plane .ticket { position: relative !important; left: auto !important; top: auto !important; z-index: auto !important; width: 100%; }
   #desk.grid #plane .actions { opacity: 1; }
-  #desk.grid #zoom { position: sticky; inset-block-start: calc(100% - 60px); margin: 0 14px; width: max-content; }
   #desk.grid .zoom-only { display: none; }
   #desk:not(.grid) .grid-only { display: none; }
   /* The ticket menu (right click) as a small window */
@@ -573,6 +593,8 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 }
 @media (max-width: 700px) {
   .bar-select, .desktop-only { display: none !important; }
+  .bar .look-btn.phone-only { display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0 2px; padding: 0; border-color: transparent; border-radius: 10px; background: transparent; font-size: 15px; }
+  #look { inset: auto 8px calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)) 8px; width: auto; }
   #trash-list .ticket { opacity: 1; }
   .group-head { margin: 8px 4px -4px; font-size: 13px; }
   .bar #online-btn { display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0 2px; padding: 0; border-color: transparent; border-radius: 10px; background: transparent; position: relative; }
@@ -633,11 +655,12 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   <span class="brand">Ticket Desk</span>
   <span class="link" role="status" aria-live="polite"><span id="dot" title="Connecting"></span><span id="conn">CONNECTING</span></span>
   <span class="spacer"></span>
-  <label class="bar-select">Group by <select class="group-by" aria-label="Group tickets by"></select></label>
+  <label class="bar-select">Columns by <select class="group-by" aria-label="Desk columns by"></select></label>
   <button id="new-btn" type="button" class="primary" aria-label="New ticket"><span class="glyph">+</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span> New ticket</span></button>
   <button id="online-btn" type="button" aria-label="Who is online"><span class="online-dot" aria-hidden="true"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg><span class="label">Online</span><span class="online-count"></span><span class="badge" id="join-badge" hidden></span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"><svg class="ic ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5l5 5M22 9.5l-5 5"/></svg><span class="label"></span></button>
+  <button type="button" class="look-btn phone-only" popovertarget="look" aria-label="Text size">Aa</button>
   <button id="settings-btn" type="button" aria-label="Settings"><span class="glyph">⚙</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span> Settings</span></button>
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
@@ -678,6 +701,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
       <button type="button" id="zoom-reset" class="zoom-only">Reset</button>
       <button type="button" id="tidy" class="zoom-only" title="Line the desk's tickets up in columns, one per group">Tidy</button>
       <button type="button" id="layout-btn" title="Switch between the free canvas and a grid">Grid</button>
+      <button type="button" class="look-btn" popovertarget="look" title="Text size and ticket width">Aa</button>
     </div>
   </section>
 </div>
@@ -728,7 +752,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
       <button type="button" data-sound="reply">A reply</button>
       <button type="button" data-sound="send">Sent</button>
     </div>
-    <div class="settings-row"><label>Group by <select class="group-by" aria-label="Group tickets by"></select></label></div>
+    <div class="settings-row"><label>Desk columns by <select class="group-by" aria-label="Desk columns by"></select></label></div>
     <div class="settings-row desktop-only"><label>Desk <select id="layout-select" aria-label="Desk layout"><option value="canvas">Free canvas</option><option value="grid">Grid</option></select></label></div>
     <div id="account" hidden>
       <p id="account-who"></p>
@@ -782,6 +806,11 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   <img id="lightbox-img" alt="">
 </dialog>
 
+<div id="look" popover aria-label="Text size and ticket width">
+  <label>Text size <input type="range" id="look-size" min="80" max="150" step="5"><output id="look-size-out"></output></label>
+  <label class="desktop-only">Ticket width <input type="range" id="look-width" min="300" max="640" step="10"><output id="look-width-out"></output></label>
+  <button type="button" id="look-reset">Reset</button>
+</div>
 <div id="drag-layer"></div>
 <div id="toast" role="status" aria-live="polite" popover="manual"><span class="toast-text"></span><button type="button" class="toast-action" hidden></button></div>
 
@@ -1230,7 +1259,7 @@ function build(t) {
     // Like the Claude CLI: Enter sends, Shift+Enter is a new line (not while a keyboard is still composing a letter;
     // on a touch screen Enter is a new line and the Send button sends)
     if (enterSends(e)) { e.preventDefault(); form.requestSubmit(); }
-    if (e.key === 'Escape') { if (isPhone()) collapse(t.id); else closeComposer(el); e.stopPropagation(); }
+    if (e.key === 'Escape') { if (isPhone()) collapse(t.id); else setUnfolded(t.id, false); e.stopPropagation(); }
   });
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -1244,7 +1273,6 @@ function build(t) {
       area.value = '';
       att.clear();
       if (isPhone()) { fitArea(area); form.scrollIntoView({ block: 'nearest' }); } // the chat goes on: the box stays, the keyboard too
-      else closeComposer(el);
     } catch { sendBtn.disabled = false; }
   });
   form.append(att.list, att.clip, att.input, area, sendBtn);
@@ -1291,9 +1319,7 @@ function drawActions(el, t) {
   const key = `${t.state}:${canManage(t)}:${canReply()}`;
   if (el.dataset.drawn === key) return;
   el.dataset.drawn = key;
-  const fold = button('Open', () => setUnfolded(t.id, el.classList.contains('stub')));
-  fold.classList.add('fold');
-  const list = [fold];
+  const list = [];
   if (t.state === 'trash') {
     const forGood = button('Delete for good', () => {
       if (forGood.dataset.sure) { deleteForGood(t.id); return; }
@@ -1348,14 +1374,14 @@ function drawStatus(el, t) {
 }
 
 // ── Grouping and order in the lists ──────────────────────────────────
-const GROUP_BY = { none: 'Nothing', group: 'Group', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status' };
+const GROUP_BY = { group: 'Group', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status', none: 'One column' };
 const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'DONE', 'FYI'];
 const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', DONE: 'Done', FYI: 'For your information' };
-let groupBy = GROUP_BY[store.get('td-group-by')] ? store.get('td-group-by') : 'none';
+let groupBy = GROUP_BY[store.get('td-columns')] ? store.get('td-columns') : 'group';
 function groupOf(t) {
   // [sort key, heading]
   switch (groupBy) {
-    case 'group': return t.group ? ['0' + t.group.toLowerCase(), t.group] : ['1', 'No group'];
+    case 'group': return t.group ? ['1' + t.group.toLowerCase(), t.group] : ['0', 'No group'];
     case 'from': return t.from ? ['0' + t.from.toLowerCase(), t.from] : ['1', 'No agent'];
     case 'kind': return [String(KIND_ORDER.indexOf(t.kind)), KIND_NAMES[t.kind] || t.kind];
     case 'status': { const st = status(t); return [String(STATUS_ORDER.indexOf(st)).padStart(2, '0'), STATUSES[st]]; }
@@ -1366,15 +1392,20 @@ function groupOf(t) {
 function orderIn(t) {
   // Tray: newest first. Desk: last moved first. Trash: last thrown first.
   if (t.state === 'tray') return -t.id;
-  if (t.state === 'desk') return -t.z;
+  if (t.state === 'desk') return t.pos ?? 1e6 - t.z; // the order you gave it in its column, else last moved first
   return -(Date.parse(t.trashedAt || 0) || 0) - t.id / 1e6;
 }
 const heads = new WeakMap(); // a list's group headings, kept between arrangements
+const gridCols = new Map();   // the desk grid's columns by key, kept between arrangements
+const gridMode = () => !isPhone() && layout === 'grid';
 function arrange(container) {
-  const kids = [...container.children].filter(c => c.classList.contains('ticket'));
-  const list = kids.map(el => [el, tickets.get(Number(el.dataset.id))]).filter(([, t]) => t);
-  const canvas = container === plane && !isPhone() && layout === 'canvas';
-  const grouped = groupBy !== 'none' && !canvas;
+  const list = [...container.querySelectorAll('.ticket')].map(el => [el, tickets.get(Number(el.dataset.id))]).filter(([, t]) => t);
+  const desking = container === plane;
+  // The desk grid: one column per group (or agent, kind...), each the phone's list of stubs
+  if (desking && gridMode()) { arrangeColumns(list); return; }
+  for (const col of container.querySelectorAll('.grid-col')) col.remove(); // left from the grid
+  // Headings only on the phone's desk tab; the tray and the trash stay plain, newest first
+  const grouped = desking && isPhone() && groupBy !== 'none';
   const keyed = list.map(([el, t]) => ({ el, t, g: grouped ? groupOf(t) : ['', ''], o: orderIn(t) }));
   keyed.sort((a, b) => a.g[0].localeCompare(b.g[0]) || a.o - b.o);
   if (!heads.has(container)) heads.set(container, new Map());
@@ -1395,11 +1426,113 @@ function arrange(container) {
   for (const [name, h] of known) if (!used.has(name)) { h.remove(); known.delete(name); }
   // Move only what is out of place, so a ticket being written in keeps its focus
   want.forEach((node, i) => { if (container.children[i] !== node) container.insertBefore(node, container.children[i] || null); });
+  for (const extra of [...container.children].slice(want.length)) if (extra.classList.contains('group-head')) extra.remove();
+}
+function gridColumn(key, name) {
+  let col = gridCols.get(key);
+  if (!col) {
+    col = mk('section', 'grid-col');
+    col.dataset.key = key;
+    const head = mk('h3', 'col-head');
+    head.append(autoDir(mk('span', 'col-name')), mk('span', 'count'));
+    head.addEventListener('click', () => { if (groupBy === 'group' && col.dataset.group) renameColumn(col.dataset.group); });
+    col.append(head, mk('div', 'col-list'));
+    gridCols.set(key, col);
+  }
+  col.querySelector('.col-name').textContent = name;
+  col.dataset.group = groupBy === 'group' && key !== '0' ? name : '';
+  col.querySelector('.col-head').title = col.dataset.group ? 'Click to rename this column (its group)' : '';
+  return col;
+}
+function arrangeColumns(list) {
+  for (const h of plane.querySelectorAll(':scope > .group-head')) h.remove();
+  const byKey = new Map();
+  if (groupBy === 'group') byKey.set('0', { name: 'No group', items: [] }); // the ungrouped always have their column
+  for (const [el, t] of list) {
+    const [key, name] = groupBy === 'none' ? ['', 'Desk'] : groupOf(t);
+    if (!byKey.has(key)) byKey.set(key, { name, items: [] });
+    byKey.get(key).items.push({ el, t });
+  }
+  const keys = [...byKey.keys()].sort((a, b) => a.localeCompare(b));
+  const want = keys.map(key => {
+    const { name, items } = byKey.get(key);
+    const col = gridColumn(key, name);
+    col.querySelector('.count').textContent = String(items.length);
+    items.sort((a, b) => orderIn(a.t) - orderIn(b.t));
+    const box = col.querySelector('.col-list');
+    items.forEach(({ el }, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+    return col;
+  });
+  if (groupBy === 'group') { // a place to start a new column: drop a ticket on it
+    let fresh = gridCols.get('+');
+    if (!fresh) {
+      fresh = mk('section', 'grid-col new-col');
+      fresh.dataset.key = '+';
+      fresh.append(mk('h3', 'col-head', 'New column'), mk('div', 'col-list'), mk('p', 'col-hint', 'Drop a ticket here to start a new column'));
+      gridCols.set('+', fresh);
+    }
+    want.push(fresh);
+  }
+  for (const [key, col] of gridCols) if (!want.includes(col)) { col.remove(); gridCols.delete(key); }
+  want.forEach((col, i) => { if (plane.children[i] !== col) plane.insertBefore(col, plane.children[i] || null); });
+  for (const stray of [...plane.children].slice(want.length)) if (stray.classList.contains('ticket')) want[0].querySelector('.col-list').append(stray);
+}
+// Dragging in the grid: where it would land (a column and a place in it), shown by a line
+const dropMark = mk('div', 'drop-mark');
+function gridTarget(ev) {
+  const col = document.elementsFromPoint(ev.clientX, ev.clientY).map(e => e.closest?.('.grid-col')).find(Boolean);
+  if (!col) return null;
+  const box = col.querySelector('.col-list');
+  const items = [...box.children].filter(c => c.classList.contains('ticket'));
+  let index = items.findIndex(c => { const r = c.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+  if (index < 0) index = items.length;
+  return { col, box, items, index };
+}
+function showDrop(target) {
+  if (!target) { dropMark.remove(); return; }
+  const ref = target.items[target.index] || null;
+  if (dropMark.parentElement !== target.box || dropMark.nextElementSibling !== ref) target.box.insertBefore(dropMark, ref);
+}
+function dropInGrid(t, target) {
+  dropMark.remove();
+  const id = t.id;
+  // Its new column order, then each ticket there that moved gets its new place
+  const ids = target.items.map(c => Number(c.dataset.id)).filter(n => n !== id);
+  ids.splice(target.index, 0, id);
+  const own = { state: 'desk', front: true };
+  if (t.x === null || t.y === null || t.state !== 'desk') Object.assign(own, freeSpot());
+  if (groupBy === 'group') {
+    const fresh = target.col.dataset.key === '+';
+    const names = new Set([...tickets.values()].map(v => v.group).filter(Boolean));
+    let n = names.size + 1;
+    while (names.has(`Column ${n}`)) n++;
+    own.group = fresh ? `Column ${n}` : target.col.dataset.group || '';
+  } else if (t.state === 'desk' && groupOf(t)[0] !== target.col.dataset.key) {
+    toast(`Columns are by ${GROUP_BY[groupBy].toLowerCase()} now: it stays in its own`);
+  }
+  play('land');
+  ids.forEach((tid, i) => {
+    const v = tickets.get(tid);
+    if (!v) return;
+    if (tid === id) move(v, { ...own, pos: i + 1 });
+    else if (v.pos !== i + 1) move(v, { pos: i + 1 });
+  });
+  settle(id);
+}
+let renaming = null;
+function renameColumn(name) {
+  renaming = name;
+  groupFor = null;
+  $('#group-title').textContent = 'Rename the column';
+  $('#group-name').value = name;
+  $('#group-clear').hidden = true;
+  $('#group-dialog').showModal();
+  $('#group-name').select();
 }
 function arrangeAll() { arrange(tray); arrange(plane); arrange($('#trash-list')); }
 function setGroupBy(value) {
-  groupBy = GROUP_BY[value] ? value : 'none';
-  store.set('td-group-by', groupBy);
+  groupBy = GROUP_BY[value] ? value : 'group';
+  store.set('td-columns', groupBy);
   for (const s of document.querySelectorAll('.group-by')) s.value = groupBy;
   arrangeAll();
 }
@@ -1455,12 +1588,20 @@ function editGroup(id) {
   $('#group-names').replaceChildren(...names.map(n => { const o = mk('option'); o.value = n; return o; }));
   $('#group-name').value = t.group || '';
   $('#group-title').textContent = `Group of ${number(id)}`;
+  $('#group-clear').hidden = false;
+  renaming = null;
   $('#group-dialog').showModal();
   $('#group-name').focus();
 }
 function saveGroup(name) {
-  const t = tickets.get(groupFor);
   $('#group-dialog').close();
+  if (renaming !== null) { // a column renamed: every ticket of its group moves with it
+    const from = renaming;
+    renaming = null;
+    if (name && name !== from) for (const v of [...tickets.values()]) if (v.group === from) move(v, { group: name });
+    return;
+  }
+  const t = tickets.get(groupFor);
   if (!t || (t.group || '') === name) return;
   move(t, { group: name });
 }
@@ -1597,10 +1738,13 @@ const folded = new Set(JSON.parse(store.get('td-folded') || '[]'));
 // Desktop: every ticket is a folded stub, like the phone's list, until you open it (remembered on this browser)
 const unfolded = new Set((() => { try { return JSON.parse(store.get('td-unfolded') || '[]'); } catch { return []; } })());
 function drawFold(el, id) {
+  // Desktop: an open ticket comes with its text box, ready to write; a folded one is a stub
   const stub = !unfolded.has(id);
   el.classList.toggle('stub', stub);
-  const b = el.querySelector('.actions .fold');
-  if (b) { b.textContent = stub ? 'Open' : 'Fold'; b.setAttribute('aria-expanded', String(!stub)); }
+  if (!isPhone()) {
+    el.querySelector('.composer').hidden = stub;
+    el.classList.toggle('open', !stub);
+  }
 }
 function setUnfolded(id, open) {
   if (open) unfolded.add(id); else unfolded.delete(id);
@@ -1608,9 +1752,11 @@ function setUnfolded(id, open) {
   store.set('td-unfolded', JSON.stringify([...unfolded]));
   const el = els.get(id);
   if (!el) return;
-  if (!open) closeComposer(el);
   morph(el, () => drawFold(el, id));
-  if (open) markRead(id);
+  if (open) {
+    markRead(id);
+    if (!isPhone() && canReply()) el.querySelector('textarea').focus({ preventScroll: true });
+  } else el.querySelector('textarea').blur();
 }
 function setFolded(id, fold) {
   if (fold) folded.add(id); else folded.delete(id);
@@ -1881,16 +2027,21 @@ function saveAssignee(value) {
 }
 $('#assign-form').addEventListener('submit', e => { e.preventDefault(); const n = $('#assign-other').value.trim(); if (n) saveAssignee(`agent:${n}`); });
 $('#assign-close').addEventListener('click', () => $('#assign-dialog').close());
+function clickTicket(ev, el) {
+  // Desktop: a click opens a folded ticket with its text box ready; a click on an open one folds it
+  // (not in the text box, a link, a button or code, and not when you just selected text)
+  const id = Number(el.dataset.id);
+  if (el.classList.contains('stub')) { setUnfolded(id, true); return; }
+  if (ev.target.closest?.('.composer, a, button, pre, .thumb, .file-chip') || String(getSelection()).trim()) return;
+  setUnfolded(id, false);
+}
 function clickOnly(e, el) {
-  // Someone who may not move a ticket can still open it and write in it with a click
+  // A click with no drag: for a ticket you may not move, and on an open ticket's text (which you can select)
   const start = { x: e.clientX, y: e.clientY };
   const up = ev => {
     removeEventListener('pointerup', up);
     if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) return;
-    const id = Number(el.dataset.id);
-    if (el.classList.contains('stub')) setUnfolded(id, true);
-    else if (ev.target.closest?.('.head')) setUnfolded(id, false);
-    else if (canReply()) toggleComposer(el, true);
+    clickTicket(ev, el);
   };
   addEventListener('pointerup', up);
 }
@@ -1987,7 +2138,11 @@ document.addEventListener('click', e => {
 }, true);
 function toggleComposer(el, focus) {
   const form = el.querySelector('.composer');
-  if (!isPhone() && el.classList.contains('stub')) setUnfolded(Number(el.dataset.id), true);
+  if (!isPhone()) { // the text box is part of the open ticket
+    if (el.classList.contains('stub')) setUnfolded(Number(el.dataset.id), true);
+    else if (focus) form.querySelector('textarea').focus();
+    return;
+  }
   if (!form.hidden && focus) { form.querySelector('textarea').focus(); return; }
   closeOthers(el);
   form.hidden = false;
@@ -1999,7 +2154,7 @@ function closeComposer(el) {
   el.classList.remove('open');
 }
 function closeOthers(except) {
-  if (isPhone()) return; // a phone's unfolded ticket folds by a tap on it
+  return; // an open ticket keeps its text box (desktop); a phone's unfolded ticket folds by a tap on it
   for (const el of els.values()) {
     if (el === except || !el.classList.contains('open')) continue;
     if (!el.querySelector('textarea').value.trim() && !el.querySelector('.pending')) closeComposer(el);
@@ -2017,10 +2172,10 @@ function place(t) {
   drawActions(el, t);
   // The lists' order (and group headings) come from arrange(); here only which list, and the desk's spot
   const list = t.state === 'tray' ? tray : t.state === 'desk' ? plane : $('#trash-list');
-  if (el.parentElement !== list) list.append(el);
+  if (!list.contains(el)) list.append(el);
   if (t.state === 'desk') {
-    el.style.left = Math.max(0, t.x) + 'px';
-    el.style.top = Math.max(0, t.y) + 'px';
+    el.style.left = t.x + 'px';
+    el.style.top = t.y + 'px';
     el.style.zIndex = t.z;
   } else el.style.left = el.style.top = el.style.zIndex = '';
 }
@@ -2122,7 +2277,7 @@ function freeSpot() {
   // In desk coordinates, inside what the board shows right now.
   const n = plane.querySelectorAll('.ticket').length;
   const x0 = (32 - view.x) / view.scale, y0 = (32 - view.y) / view.scale;
-  return { x: Math.round(Math.max(0, x0) + (n % 6) * 36), y: Math.round(Math.max(0, y0) + (n % 6) * 28 + Math.floor(n / 6) * 24) };
+  return { x: Math.round(x0 + (n % 6) * 36), y: Math.round(y0 + (n % 6) * 28 + Math.floor(n / 6) * 24) };
 }
 function move(t, change) {
   if (change.state && change.state !== t.state && expandedId === t.id) collapse(t.id);
@@ -2152,6 +2307,14 @@ function undoTo(id, state) {
 function keepOnDesk(id, opts = {}) {
   markRead(id);
   play('land');
+  if (gridMode()) {
+    const t = tickets.get(id);
+    const key = groupOf(t)[0];
+    const top = Math.min(1, ...[...tickets.values()].filter(v => v.state === 'desk' && v.pos != null && groupOf(v)[0] === key).map(v => v.pos));
+    move(t, { state: 'desk', ...freeSpot(), front: true, pos: top - 1 });
+    settle(id);
+    return;
+  }
   if (isPhone()) leaveList(id, () => move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true }), opts);
   else move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true });
   settle(id);
@@ -2286,7 +2449,7 @@ drawView();
 function beginDrag(e, el) {
   if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre')) return;
   if (!canManage(tickets.get(Number(el.dataset.id)) || {})) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
-  if (el.classList.contains('open') && e.target.closest('.body, .thread')) return;
+  if (el.classList.contains('open') && e.target.closest('.body, .thread, .composer')) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
   if (e.pointerType === 'touch' && !e.target.closest('.head, .stub-top')) return;
   const id = Number(el.dataset.id);
   const start = { x: e.clientX, y: e.clientY };
@@ -2307,6 +2470,7 @@ function beginDrag(e, el) {
     el.style.left = (ev.clientX - off.x) + 'px';
     el.style.top = (ev.clientY - off.y) + 'px';
     bin.classList.toggle('hot', overBin(ev));
+    if (gridMode()) showDrop(overBin(ev) ? null : gridTarget(ev));
   };
   const finish = ev => {
     removeEventListener('pointermove', onMove);
@@ -2316,17 +2480,16 @@ function beginDrag(e, el) {
     if (!moved) {
       if (ev.type === 'pointerup') {
         if (t.state === 'desk' && layout === 'canvas') move(t, { front: true }); // a grid keeps its order
-        // A folded ticket opens; a click on an open ticket's head folds it; elsewhere on it, write to the agent
-        if (el.classList.contains('stub')) setUnfolded(id, true);
-        else if (ev.target.closest?.('.head')) setUnfolded(id, false);
-        else toggleComposer(el, true);
+        clickTicket(ev, el);
       }
       return;
     }
     drag = null;
+    const target = gridMode() && ev.type === 'pointerup' && !overBin(ev) ? gridTarget(ev) : null;
+    dropMark.remove();
     const dropped = overBin(ev);
     bin.classList.remove('hot');
-    if (ev.type === 'pointercancel') { place(t); return; }
+    if (ev.type === 'pointercancel') { place(t); arrangeAll(); return; }
     const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     const board = desk.getBoundingClientRect();
     const panel = $('#trash-panel');
@@ -2334,17 +2497,22 @@ function beginDrag(e, el) {
       if (t.state === 'trash') place(t); else toTrash(id);
     } else if (dropped) {
       if (t.state === 'trash') place(t); else toTrash(id);
+    } else if (target) {
+      dropInGrid(t, target);
+    } else if (gridMode() && inside(board, ev.clientX, ev.clientY)) {
+      place(t); arrangeAll(); // between columns: back where it was
     } else if (inside(board, ev.clientX, ev.clientY)) {
       // The screen spot of the ticket's corner, turned into desk coordinates.
       const x = (ev.clientX - off.x - board.left - view.x) / view.scale;
       const y = (ev.clientY - off.y - board.top - view.y) / view.scale;
       play('land');
-      move(t, { state: 'desk', x: Math.round(Math.max(0, x)), y: Math.round(Math.max(0, y)), front: true });
+      move(t, { state: 'desk', x: Math.round(x), y: Math.round(y), front: true });
       settle(id);
     } else if (inside($('#tray-col').getBoundingClientRect(), ev.clientX, ev.clientY)) {
       move(t, { state: 'tray' });
     } else {
       place(t);
+      arrangeAll();
     }
   };
   addEventListener('pointermove', onMove, { passive: false });
@@ -2798,6 +2966,26 @@ if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
 }
 setLayout(layout);
 loadMembers();
+// Text size and ticket width (the Aa button), kept on this browser
+{
+  const LOOK = { size: 100, width: 400 };
+  let look = { ...LOOK };
+  try { look = { ...LOOK, ...JSON.parse(store.get('td-look') || '{}') }; } catch {}
+  const drawLook = () => {
+    document.documentElement.style.setProperty('--text-zoom', String(look.size / 100));
+    if (look.width === LOOK.width) document.documentElement.style.removeProperty('--ticket-width');
+    else document.documentElement.style.setProperty('--ticket-width', look.width + 'px');
+    $('#look-size').value = look.size; $('#look-size-out').textContent = look.size + '%';
+    $('#look-width').value = look.width; $('#look-width-out').textContent = look.width + ' px';
+    store.set('td-look', JSON.stringify(look));
+  };
+  $('#look-size').addEventListener('input', e => { look.size = Number(e.target.value); drawLook(); });
+  $('#look-width').addEventListener('input', e => { look.width = Number(e.target.value); drawLook(); });
+  $('#look-reset').addEventListener('click', () => { look = { ...LOOK }; drawLook(); });
+  drawLook();
+}
+// Between phone and desktop widths: fold state and lists follow
+phone.addEventListener('change', () => { for (const [id, el] of els) drawFold(el, id); arrangeAll(); });
 loadPeople();
 connect();
 setInterval(() => {
