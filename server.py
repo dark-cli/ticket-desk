@@ -127,6 +127,13 @@ CREATE TABLE IF NOT EXISTS presence (
   working TEXT,                    -- {"ticket", "note", "since"} while it says it works on a ticket
   PRIMARY KEY (agent, session)
 );
+CREATE TABLE IF NOT EXISTS reads (    -- what each person has read: the same on every device they use
+  person TEXT NOT NULL,
+  ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  seen INTEGER NOT NULL,           -- how many agent replies on it they have seen
+  PRIMARY KEY (person, ticket_id)
+);
+CREATE TABLE IF NOT EXISTS reads_started (person TEXT PRIMARY KEY);  -- their first device set what counted as read
 CREATE TABLE IF NOT EXISTS roles (
   member TEXT PRIMARY KEY,         -- person:<people.json id>
   role TEXT NOT NULL
@@ -558,6 +565,32 @@ class Desk:
             self.db.execute("UPDATE tickets SET agent_state = NULL WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
 
+    def reads(self, person):
+        """What a person has read: {"started": whether their reads are kept here yet, "seen": {ticket id: replies seen}}."""
+        key = person or ""
+        started = self.db.execute("SELECT 1 FROM reads_started WHERE person = ?", (key,)).fetchone() is not None
+        seen = {str(r["ticket_id"]): r["seen"] for r in self.db.execute("SELECT * FROM reads WHERE person = ?", (key,))}
+        return {"started": started, "seen": seen}
+
+    def mark_reads(self, person, seen):
+        """{ticket id: replies seen}; a count only grows (another device may have read further)."""
+        if not isinstance(seen, dict) or len(seen) > 5000:
+            raise BadRequest("seen must be an object of ticket id: count")
+        key = person or ""
+        known = {r[0] for r in self.db.execute("SELECT id FROM tickets")}
+        rows = []
+        for tid, n in seen.items():
+            if not str(tid).isdecimal() or not isinstance(n, int) or isinstance(n, bool) or n < 0:
+                raise BadRequest("seen must be an object of ticket id: count")
+            if int(tid) in known:
+                rows.append((key, int(tid), n))
+        with self.db:
+            self.db.executemany("INSERT INTO reads (person, ticket_id, seen) VALUES (?,?,?) "
+                                "ON CONFLICT(person, ticket_id) DO UPDATE SET seen = MAX(seen, excluded.seen)", rows)
+            self.db.execute("INSERT OR IGNORE INTO reads_started (person) VALUES (?)", (key,))
+        return {str(t): self.db.execute("SELECT seen FROM reads WHERE person = ? AND ticket_id = ?", (key, t)).fetchone()[0]
+                for _, t, _ in rows}
+
     def set_agent_state(self, ticket_id, state, by):
         self.get(ticket_id)
         with self.db:
@@ -786,6 +819,15 @@ class Hub:
     def comment_arrived(self):
         self.comment_signal.set()
         self.comment_signal = asyncio.Event()
+
+    async def publish_to(self, person, message):
+        """Only to the pages of one person (their read marks)."""
+        data = json.dumps(message, ensure_ascii=False)
+        for ws in [w for w, p in self.sockets.items() if p == person]:
+            try:
+                await asyncio.wait_for(ws.send_str(data), 5)
+            except (asyncio.TimeoutError, ConnectionError, RuntimeError):
+                self.sockets.pop(ws, None)
 
     async def push_presence(self, force=False):
         """The online board to every page, when it changed."""
@@ -1481,6 +1523,19 @@ def need_owner(request):
         raise Forbidden("only the owner can manage who is on the desk")
 
 
+async def get_reads(request):
+    return json_response(desk.reads(request.get("person")))
+
+
+async def post_reads(request):
+    """A device read something: kept for the person, and every other page of theirs marks it read too."""
+    body = await read_json(request)
+    seen = desk.mark_reads(request.get("person"), body.get("seen"))
+    if seen:
+        await hub.publish_to(request.get("person"), {"type": "read", "seen": seen})
+    return json_response({"seen": seen})
+
+
 async def members(request):
     """People and agents with their roles; the owner also sees the join requests waiting."""
     me = who(request)
@@ -1572,6 +1627,8 @@ def make_app():
     ])
     app.add_routes([
         web.get("/api/members", members),
+        web.get("/api/reads", get_reads),
+        web.post("/api/reads", post_reads),
         web.post("/api/members/agents", add_agent),
         web.patch(r"/api/members/agents/{id:\d+}", change_agent),
         web.patch(r"/api/members/people/{id}", change_person),

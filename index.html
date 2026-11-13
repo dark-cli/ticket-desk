@@ -2084,6 +2084,34 @@ function markRead(id) {
   if (el) drawStub(el, t);
   drawCounts();
   if (groupBy === 'status') arrangeAll();
+  // Kept on the desk for you, so your other devices see it read too
+  api('POST', '/api/reads', { seen: { [id]: readSeen[id] } }).catch(() => {});
+}
+// What you have read lives on the desk, per person (the same on the phone and the PC); this browser keeps a copy
+// for the moment before it loads. Your first device's reads become the desk's.
+let readsLoading = false;
+async function loadReads() {
+  if (readsLoading || !hasLoaded) return;
+  readsLoading = true;
+  try {
+    let answer = await api('GET', '/api/reads');
+    if (!answer.started) {
+      const seed = {};
+      for (const t of tickets.values()) seed[t.id] = readSeen[t.id] ?? (readStarted ? undefined : agentReplies(t));
+      for (const k of Object.keys(seed)) if (seed[k] === undefined) delete seed[k];
+      answer = { seen: (await api('POST', '/api/reads', { seen: seed })).seen };
+    }
+    takeReads(answer.seen, true);
+  } catch {} finally { readsLoading = false; }
+}
+function takeReads(seen, whole) {
+  if (whole) readSeen = {};
+  for (const [id, n] of Object.entries(seen || {})) readSeen[id] = Math.max(n, whole ? 0 : readSeen[id] ?? 0);
+  readReady = true;
+  saveRead();
+  for (const [id, el] of els) { const t = tickets.get(id); if (t) drawStub(el, t); }
+  drawCounts();
+  if (groupBy === 'status') arrangeAll();
 }
 // People (data/people.json on the server): names and avatars for who wrote a comment or opened a ticket
 let people = new Map(), myId = null;
@@ -3455,8 +3483,9 @@ function connect() {
     if (m.type === 'sync') {
       // The desk restarted with a new page: take it, unless you are writing something
       if (m.version && m.version !== PAGE_VERSION && PAGE_VERSION !== '__PAGE_' + 'VERSION__' && !writing()) { location.reload(); return; }
-      reconcile(m.tickets, m.missed); return;
+      reconcile(m.tickets, m.missed); loadReads(); return; // (re)connected: catch up on what you read elsewhere
     }
+    if (m.type === 'read') { takeReads(m.seen, false); return; } // you read it on another device
     if (!hasLoaded) return; // the sync is about to bring it
     if (m.type === 'delete') { forget(m.id); return; }
     const old = tickets.get(m.ticket.id);
