@@ -454,10 +454,12 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   /* Tapped: the stub unfolds into the whole receipt, its chat and a text box, in place */
   :is(#tray, #plane, #trash-list) .ticket.expanded { --dot: calc((min(100vw, 592px) - 32px) / 640); cursor: default; }
   :is(#tray, #plane, #trash-list) .ticket.expanded .paper { padding: calc(44 * var(--dot)) 18px 28px; font-size: 13.5px; --line-h: 21px; }
-  :is(#tray, #plane, #trash-list) .ticket.expanded :is(.head, .closing, .sender) { display: block; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .closing { display: block; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded :is(.head, .sender) { display: none; }
   :is(#tray, #plane, #trash-list) .ticket.expanded .thread { display: grid; gap: 14px; padding-top: 14px; }
   :is(#tray, #plane, #trash-list) .ticket.expanded .thread:empty { display: none; }
-  :is(#tray, #plane, #trash-list) .ticket.expanded :is(.stub-top, .stub-meta) { display: none; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .stub-meta { display: none; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .stub-top { display: flex; }
   :is(#tray, #plane, #trash-list) .ticket.expanded .title { margin-top: var(--line-h); font-size: inherit; }
   :is(#tray, #plane, #trash-list) .ticket.expanded .body { max-height: none; overflow: visible; -webkit-mask: none; mask: none; font-size: inherit; color: inherit; margin-top: var(--line-h); }
   :is(#tray, #plane, #trash-list) .ticket.expanded .body .md p, :is(#tray, #plane, #trash-list) .ticket.expanded .body .md :is(ul, ol, pre, blockquote, table) { margin: 0 0 10px; }
@@ -505,7 +507,13 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   /* Folded (the default, like the phone): a short stub of the receipt — kind and time, title, three lines, number, sender, chat */
   .ticket.stub .paper { --saw: 10px; padding: 16px 16px 14px; font: 13px/1.45 var(--mono); }
   .ticket.stub :is(.head, .closing, .sender, .thread, .composer) { display: none; }
-  .ticket.stub .stub-top { display: flex; align-items: center; gap: 8px; font: 700 11px/18px var(--mono); letter-spacing: .08em; color: var(--ink); touch-action: none; }
+  .ticket.stub .stub-top, .ticket:not(.stub) .stub-top { display: flex; align-items: center; gap: 8px; font: 700 11px/18px var(--mono); letter-spacing: .08em; color: var(--ink); touch-action: none; }
+  /* Open: the same slim row on top instead of the printer's big head (logo, CLAUDE, date, rule, stamp) */
+  .ticket:not(.stub) :is(.head, .sender) { display: none; }
+  .ticket:not(.stub) .stub-mark { padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 3px; }
+  .ticket:not(.stub) .stub-time { margin-inline-start: auto; font-weight: 400; letter-spacing: 0; color: var(--faded); }
+  .ticket:not(.stub) .paper { padding-top: 16px; }
+  .ticket:not(.stub) .title { margin-top: 10px; }
   .ticket.stub .stub-mark { padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 3px; }
   .ticket.stub.kind-URGENT .stub-mark { background: var(--ink); color: var(--paper); }
   .ticket.stub .stub-time { margin-inline-start: auto; font-weight: 400; letter-spacing: 0; color: var(--faded); }
@@ -719,6 +727,15 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 .assignee-tag .agent-avatar svg { width: 10px; height: 7px; }
 .ticket.mine-to-do .paper { box-shadow: inset 5px 0 0 var(--kind, transparent), inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 #group-form { display: grid; gap: 10px; padding: 14px; }
+/* The slim header's who: a small avatar (the printer's mascot for an agent) and a name */
+.stub-top { flex-wrap: wrap; row-gap: 4px; }
+.stub-top .who { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 16ch; font: 700 12px/18px var(--ui); letter-spacing: 0; color: var(--ink); }
+.stub-top .who .avatar { width: 20px; height: 20px; font-size: 8px; }
+.stub-top .who .agent-avatar svg { width: 12px; height: 8px; }
+.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stub-no { font-weight: 400; letter-spacing: 0; color: var(--faded); }
+.stub-meta .stub-who { display: none; } /* the number and the sender are in the header now */
+.stub-meta .stub-chat { margin-inline-start: auto; }
 dialog#menu.at-pointer { position: fixed; margin: 0; inset: auto; box-shadow: 0 10px 28px rgba(0,0,0,.22); }
 dialog#menu.at-pointer::backdrop { background: transparent; }
 .composer.no-reply { display: none !important; }
@@ -1358,7 +1375,12 @@ function build(t) {
   const paper = mk('div', 'paper');
   // The phone list's short stub of this receipt: kind and time on top, number, sender and chat at the foot
   const stubTop = mk('div', 'stub-top');
-  stubTop.append(mk('span', 'stub-mark', t.kind === 'OWNER' ? 'TO AGENT' : t.kind), mk('span', 'status'), mk('span', 'stub-time', fmtShort(t.createdAt)));
+  // The slim header, the same folded and open: who (avatar and name), kind, status, group, time and number
+  const whoBox = mk('span', 'who');
+  whoBox.append(agentWriter(t.from || 'Claude').firstChild, autoDir(mk('span', 'who-name', t.from || 'Claude')));
+  whoBox.title = t.from ? `From ${t.from}` : '';
+  stubTop.append(whoBox, mk('span', 'stub-mark', t.kind === 'OWNER' ? 'TO AGENT' : t.kind), mk('span', 'status'),
+    mk('span', 'stub-time', fmtShort(t.createdAt)), mk('span', 'stub-no', number(t.id)));
   paper.append(stubTop);
   // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
   const head = mk('header', 'head');
@@ -2354,6 +2376,11 @@ function drawOpener(el, t) {
   el.querySelector('.head .logo').replaceWith(pic);
   el.querySelector('.printed-name').textContent = (t.openedBy?.name || person?.name || 'You').toUpperCase();
   el.querySelector('.sender').replaceChildren(writer(t.openedBy), autoDir(mk('span', '', `  ${number(t.id)}  to: ${t.from}`)));
+  // In the slim header: the person who opened it, and the agent it is for
+  const who = el.querySelector('.stub-top .who');
+  const first = (t.openedBy?.name || person?.name || 'You').split(' ')[0];
+  who.replaceChildren(avatar(person), autoDir(mk('span', 'who-name', `${first} → ${t.from}`)));
+  who.title = `${t.openedBy?.name || person?.name || 'You'} to ${t.from}`;
   // Opened by whoever is looking: FROM YOU; by someone else: FROM their first name
   const by = t.openedBy?.person, name = t.openedBy?.name;
   if (t.kind === 'OWNER') el.querySelector('.mark span').textContent = !by || by === myId || !name ? MARKS.OWNER : `> FROM ${name.split(' ')[0].toUpperCase()} <`;
