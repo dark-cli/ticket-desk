@@ -989,7 +989,15 @@ const tapWord = () => coarse.matches ? 'Tap' : 'Click';
 
 // ── Sound: all synthesized here, no audio files ──────────────────────
 let audio = null;
-try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+function makeAudio() {
+  if (audio) return audio;
+  try { audio = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); } catch {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  }
+  if (audio) audio.addEventListener('statechange', onAudioState);
+  return audio;
+}
+makeAudio();
 let soundOn = store.get('td-sound-on') !== 'off';
 let pendingSound = null;  // a print that arrived while the browser still had audio locked
 let nextPrintAt = 0;      // on the audio clock, so prints follow each other in any tab
@@ -1184,10 +1192,12 @@ function fillSend(data, rate) {
   }
 }
 async function audioReady() {
-  if (!audio) return false;
+  if (!makeAudio()) return false;
   if (audio.state !== 'running') {
-    // With no click yet, resume() stays pending for ever: don't wait on it for long.
-    await Promise.race([audio.resume().catch(() => {}), new Promise(done => setTimeout(done, 120))]);
+    // A phone takes a moment to start its audio after a tap, or after the tab was in the background: wait for it
+    // a little (1.5 s right after a tap, else briefly: with no tap yet, resume() stays pending for ever)
+    const tapped = navigator.userActivation ? navigator.userActivation.isActive : Date.now() - lastGesture < 1000;
+    await Promise.race([audio.resume().catch(() => {}), new Promise(done => setTimeout(done, tapped ? 1500 : 120))]);
   }
   return audio.state === 'running';
 }
@@ -1216,21 +1226,38 @@ async function play(name, options = {}) {
     console.error('Ticket Desk: sound failed', error);
   }
 }
+let lastGesture = 0, unlocked = false;
 function arm() {
-  if (audio && audio.state !== 'running') audio.resume().catch(() => {});
+  // Every tap, click or key: start the audio if it isn't running (the browser allows it only inside a gesture).
+  // The first time, and whenever it had stopped, also play a silent sample right here: some phone browsers
+  // (Firefox on Android, Safari) only open the sound once something has played inside a gesture.
+  lastGesture = Date.now();
+  if (!makeAudio()) return;
+  if (audio.state !== 'running' || !unlocked) {
+    audio.resume().catch(() => {});
+    try {
+      const blip = audio.createBufferSource();
+      blip.buffer = audio.createBuffer(1, 1, audio.sampleRate);
+      blip.connect(audio.destination);
+      blip.start(0);
+      unlocked = true;
+    } catch {}
+  }
 }
 function notePress() { lockedAtPress = !!audio && audio.state !== 'running'; }
 addEventListener('pointerdown', notePress, true);
 addEventListener('keydown', notePress, true);
-for (const type of ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchend', 'keydown']) addEventListener(type, arm, true);
-if (audio) audio.addEventListener('statechange', () => {
+for (const type of ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchend', 'keydown']) addEventListener(type, arm, { capture: true, passive: true });
+// Back from the background: try at once (it may need the next tap, which arm() catches)
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audio && audio.state !== 'running') audio.resume().catch(() => {}); });
+function onAudioState() {
   if (audio.state === 'running' && pendingSound) {
     const { name, options } = pendingSound;
     pendingSound = null;
     play(name, options);
   }
   drawControls();
-});
+}
 
 // ── Controls ─────────────────────────────────────────────────────────
 const canNotify = 'Notification' in window;
@@ -2985,6 +3012,7 @@ function fold(el) {
 function setExpanded(id) {
   const el = els.get(id);
   if (!el) return;
+  if (expandedId !== id) play('unfold');
   // The tapped ticket stays where it is: another one folding above it doesn't move it
   const before = el.getBoundingClientRect().top;
   if (expandedId !== null && expandedId !== id) {
@@ -3008,6 +3036,7 @@ function collapse(id) {
   const el = els.get(id);
   if (expandedId === id) expandedId = null;
   if (!el) return;
+  if (el.classList.contains('expanded')) play('fold');
   const top = el.getBoundingClientRect().top, bar = barBottom();
   if (top < bar) scrollBy(0, top - bar - 12); // its top back in sight first, then it folds up under your eyes
   morph(el, () => fold(el));
