@@ -38,7 +38,7 @@ DATA = Path(os.environ.get("TICKET_DESK_DATA") or Path(__file__).resolve().paren
 DOWNLOADS = Path.home() / ".cache" / "ticket-desk" / "files"
 MAX_FILE = 20 * 1024 * 1024
 LONG_POLL = 30
-KINDS = ("URGENT", "ASK", "DONE", "FYI")
+KINDS = ("URGENT", "ASK", "DONE", "FYI", "TRACK")
 ROLES = ("read", "reply", "create", "own", "all")
 # A desk on this machine is never reached through a proxy from the environment; a remote one may be.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({})) if IS_LOCAL else urllib.request.build_opener()
@@ -46,15 +46,20 @@ SESSION = os.environ.get("TICKET_FROM")  # this session's --from name, sent alon
 
 USAGE = """usage:
   ticket print KIND "Title" ["Line" ...] [--from NAME] [--group NAME]
-                                                         KIND: URGENT, ASK, DONE or FYI; prints the id
+                                                         KIND: URGENT, ASK, DONE, FYI or TRACK (a progress
+                                                         tracker); prints the id
   ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
   ticket reply ID "text" [--attach FILE ...] [--from NAME]
                                                          answer on the ticket (with files, e.g. a screenshot);
                                                          marks its comments handled
   ticket ack ID [--from NAME]                            mark its comments handled with no reply
-  ticket update ID "Title" ["Line" ...] [--kind KIND] [--group NAME] [--from NAME]
+  ticket update ID ["Title" ["Line" ...]] [--kind KIND] [--group NAME] [--from NAME]
                                                          rewrite a ticket's title and lines (a tracker ticking its
-                                                         parts, or a REWRITE REQUESTED ticket), and its kind and group
+                                                         parts, or a REWRITE REQUESTED ticket), and its kind and group;
+                                                         with no title, only the kind or group changes
+  ticket state ID working|needs-you|done ["what"] [--from NAME]
+                                                         where the ticket stands, shown on its chip: working (the
+                                                         working sign), needs-you (you need the owner), done
   ticket status [ID ...] [--from NAME]                   where tickets are now: tray, desk or trash
   ticket working ID ["what"] [--from NAME]               show on the desk that you are working on #ID
   ticket idle [--from NAME]                              you stopped (also cleared when you go quiet)
@@ -402,10 +407,10 @@ def cmd_update(args):
     kind = take_option(args, "--kind")
     group = take_option(args, "--group")
     args = only_positional(args)
-    if len(args) < 2:
-        fail(f'update needs an ID and a title\n{USAGE}', 2)
+    if len(args) < 2 and not (len(args) == 1 and (kind or group is not None)):
+        fail(f'update needs an ID and a title (or only --kind / --group)\n{USAGE}', 2)
     number = ticket_id(args[0])
-    body = {"title": args[1], "lines": args[2:]}
+    body = {"title": args[1], "lines": args[2:]} if len(args) >= 2 else {}
     if kind:
         if kind.upper() not in KINDS + ("OWNER",):
             fail(f"--kind must be one of {', '.join(KINDS)} or OWNER", 2)
@@ -426,6 +431,19 @@ def cmd_working(args):
     number = ticket_id(args[0])
     call("POST", "/working", {"ticket": number, "note": args[1] if len(args) == 2 else ""})
     print(f"The desk shows you working on #{number}. When you stop: ticket idle" + (f" --from {SESSION}" if SESSION else ""))
+
+
+def cmd_state(args):
+    from_option(args)
+    args = only_positional(args)
+    if not 2 <= len(args) <= 3 or args[1] not in ("working", "needs-you", "done"):
+        fail(f'state needs an ID and working, needs-you or done\n{USAGE}', 2)
+    number = ticket_id(args[0])
+    ticket = call("POST", "/state", {"ticket": number, "state": args[1], "note": args[2] if len(args) == 3 else ""})
+    said = {"working": "shows you working on it", "needs-you": "shows that you need the owner", "done": "shows it done"}[args[1]]
+    print(f"#{number}: the desk {said}.")
+    if ticket["state"] == "trash":
+        print(TRASH_NOTE.format(number=number))
 
 
 def cmd_idle(args):
@@ -512,7 +530,7 @@ def cmd_whoami(args):
 
 
 COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "status": cmd_status,
-            "update": cmd_update, "working": cmd_working, "idle": cmd_idle, "assign": cmd_assign, "online": cmd_online,
+            "update": cmd_update, "working": cmd_working, "idle": cmd_idle, "state": cmd_state, "assign": cmd_assign, "online": cmd_online,
             "join": cmd_join, "whoami": cmd_whoami}
 
 

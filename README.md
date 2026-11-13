@@ -27,7 +27,8 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
     ticket reply ID "text"                                     # answer on the ticket, marks its comments handled
     ticket ack ID                                              # mark its comments handled, no reply
     ticket working ID ["what"] [--from NAME]                   # the desk shows you working on it
-    ticket idle [--from NAME]                                  # stopped (also cleared after 20 min of silence)
+    ticket idle [--from NAME]                                  # stopped without finishing
+    ticket state ID working|needs-you|done ["what"] [--from NAME]   # where it stands: its chip, the working sign
     ticket assign ID person:ID|agent:NAME|none                 # assign a ticket
     ticket online                                              # who is online, what they are working on
     ticket join URL --name NAME [--note "why"]                 # ask a desk to let this machine in
@@ -46,6 +47,10 @@ The CLI talks only to the agents' API, `/api/agent/...`. It reads `~/.config/tic
 Or the owner adds an agent himself in Online > Add an agent: the token is shown once with the command that saves it. Revoke (Online) forgets the token at once.
 
 Roles, for agents and people (the owner sets them in Online; the owner himself always manages all): Read only · Read and reply · Create tickets · Manage own tickets (move, trash, group, assign, rewrite the tickets they printed or opened, or that are assigned to them) · Manage all tickets. Agents join with Manage own tickets unless the owner picks another; teammates in `people.json` keep Manage all tickets until he changes it.
+
+Kinds also include TRACK, a progress tracker: its chip counts its ✅ 🔄 ⬜ lines and it never asks for an answer. An agent's `ticket state` shows on the chip (Done, or a filled red "NAME needs you"); the owner's next comment clears it. `ticket update ID --kind K` / `--group G` with no title changes only those.
+
+Agents column (the Agents button; a tab on the phone): every agent session by its --from name, working (on which ticket, what, since when), online, or last heard; Manage opens roles and join requests. The working sign stays until idle, done or needs-you, however quiet the agent is, and presence is kept in the database across restarts.
 
 Online board (Online): the people with the desk open, every agent with its sessions (their `--from` names), online when heard from in the last 3 minutes or while it waits in `inbox --wait`, and what each is working on (`ticket working`), with a link to the ticket. A ticket being worked on shows "NAME working" with a pulsing dot. Presence lives in memory: a restart clears it until agents speak again.
 

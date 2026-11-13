@@ -62,7 +62,29 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 #welcome span { flex: 1 1 220px; }
 
 /* Desktop: tray column and desk board */
-#main { display: grid; grid-template-columns: var(--tray) minmax(0, 1fr); height: calc(100dvh - var(--bar)); }
+#main { display: grid; grid-template-columns: var(--tray) minmax(0, 1fr) var(--agents-w, 0px); height: calc(100dvh - var(--bar)); }
+body.agents-open { --agents-w: 290px; }
+#agents-col { grid-column: 3; grid-row: 1; overflow-y: auto; border-inline-start: 1px solid var(--line); padding: 10px 12px 30px; background: var(--bg); }
+body:not(.agents-open) #agents-col { display: none; }
+@media (min-width: 701px) { body.agents-open #bin { inset-inline-end: calc(var(--agents-w) + 14px); } body.agents-open #trash-panel { inset-inline-end: var(--agents-w); } }
+#desk { grid-column: 2; grid-row: 1; }
+#tray-col { grid-column: 1; grid-row: 1; }
+.agents-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.agents-head h2 { margin: 0; font-size: 14px; }
+#agents-sum { font-size: 12px; color: var(--muted); }
+.agents-head button { min-height: 28px; font-size: 12px; padding: 3px 9px; }
+.agent-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 9px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.agent-card .avatar { width: 26px; height: 26px; position: relative; overflow: visible; grid-row: span 3; }
+.agent-card .avatar .online-dot { position: absolute; inset-block-end: -1px; inset-inline-end: -1px; width: 9px; height: 9px; }
+.agent-card .agent-avatar svg { width: 16px; height: 11px; }
+.agent-name { font-weight: 650; overflow-wrap: anywhere; }
+.agent-seen { font-size: 12px; color: var(--muted); }
+.agent-work { font-size: 12.5px; overflow-wrap: anywhere; }
+.agent-work a { color: var(--accent); cursor: pointer; }
+.agent-work .note { color: var(--muted); }
+.agent-card.working .agent-name { color: #076c6c; }
+.agents-section { margin: 12px 0 2px; font: 650 11px/1.3 var(--ui); color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+.work-quiet { font-weight: 500; opacity: .8; }
 #tray-col { overflow-y: auto; border-inline-end: 1px solid var(--line); }
 .col-label { margin: 0; padding: 12px 16px 0; font-size: 12px; color: var(--muted); }
 #tray { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 18px; padding: 12px 12px 80px; }
@@ -319,7 +341,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 
   /* Tabs at the bottom, like a phone app */
   #tabs {
-    display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; z-index: 50; inset-inline: 0; inset-block-end: 0;
+    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; z-index: 50; inset-inline: 0; inset-block-end: 0;
     height: calc(var(--tabbar) + env(safe-area-inset-bottom)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: color-mix(in srgb, var(--raised) 94%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border-top: 1px solid var(--line);
@@ -411,6 +433,9 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   body[data-tab="desk"] #tray-col, body[data-tab="desk"] #trash-panel,
   body[data-tab="trash"] #tray-col, body[data-tab="trash"] #desk { display: none; }
   body[data-tab="trash"] #trash-panel { display: flex; }
+  #agents-col { display: none; }
+  body[data-tab="agents"] #tray-col, body[data-tab="agents"] #desk, body[data-tab="agents"] #trash-panel { display: none; }
+  body[data-tab="agents"] #agents-col { display: block; border: 0; padding: 12px 16px 24px; }
 
   /* Windows become sheets from the bottom */
   dialog {
@@ -516,6 +541,7 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .kind-DONE { --kind: #12a150; --on-kind: #fff; }
 .kind-FYI { --kind: #5d6b82; --on-kind: #fff; }
 .kind-OWNER { --kind: #7a5af8; --on-kind: #fff; }
+.kind-TRACK { --kind: #2b6cb0; --on-kind: #fff; }
 .ticket .paper { box-shadow: inset 5px 0 0 var(--kind, transparent); zoom: var(--text-zoom, 1); }
 /* Text size and ticket width: a small window from the Aa button, kept per browser */
 .phone-only { display: none; }
@@ -582,6 +608,11 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .status[data-st="needs"] { --st: #c4320a; }
 .status[data-st="answered"] { --st: #12873f; }
 .status[data-st="seen"], .status[data-st="read"], .status[data-st="trashed"] { --st: #6a665c; }
+.status[data-st="track"] { --st: #2b6cb0; }
+.status[data-st="done"] { --st: #12873f; }
+/* An agent needs you: the one chip that is filled, so it can't be missed */
+.status[data-st="agent-needs"] { --st: #c4320a; background: var(--st); color: #fff; }
+.status[data-st="agent-needs"]::before { background: #fff; animation: pulse 1.2s ease-in-out infinite; }
 .head-status { position: absolute; inset-block-start: calc(-28 * var(--dot)); inset-inline-start: 0; }
 .stub-top .status { letter-spacing: .02em; }
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid #c9c5bb; font: 600 10.5px/16px var(--ui); color: var(--faded); white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
@@ -703,7 +734,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   <span class="spacer"></span>
   <label class="bar-select">Columns by <select class="group-by" aria-label="Desk columns by"></select></label>
   <button id="new-btn" type="button" class="primary" aria-label="New ticket"><span class="glyph">+</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span> New ticket</span></button>
-  <button id="online-btn" type="button" aria-label="Who is online"><span class="online-dot" aria-hidden="true"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg><span class="label">Online</span><span class="online-count"></span><span class="badge" id="join-badge" hidden></span></button>
+  <button id="online-btn" type="button" aria-label="Who is online"><span class="online-dot" aria-hidden="true"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg><span class="label">Agents</span><span class="online-count"></span><span class="badge" id="join-badge" hidden></span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"><svg class="ic ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5l5 5M22 9.5l-5 5"/></svg><span class="label"></span></button>
   <button type="button" class="look-btn phone-only" popovertarget="look" aria-label="Text size">Aa</button>
@@ -722,6 +753,10 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
     <span>Trash <span class="tab-count" id="count-trash"></span></span>
   </button>
+  <button type="button" role="tab" id="tab-agents" data-tab="agents" aria-selected="false">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg>
+    <span>Agents <span class="tab-count" id="count-agents"></span></span>
+  </button>
 </nav>
 <section id="welcome" hidden aria-label="Sound and notifications">
   <span>Browsers need one click before a page can play sounds or show notifications.</span>
@@ -737,6 +772,10 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
     <p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p>
   </section>
   <div id="tray-resize" role="separator" aria-orientation="vertical" aria-label="Resize the tray" title="Drag to resize · double-click to reset" tabindex="0"></div>
+  <aside id="agents-col" aria-labelledby="agents-title">
+    <div class="agents-head"><h2 id="agents-title">Agents</h2><span id="agents-sum"></span><span class="spacer"></span><button type="button" id="agents-manage">Manage</button><button type="button" id="agents-hide" class="desktop-only" aria-label="Hide the agents">×</button></div>
+    <div id="agents-list-panel"></div>
+  </aside>
   <section id="desk" aria-label="Desk">
     <div id="plane"></div>
     <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
@@ -1257,7 +1296,7 @@ $('#tabs').addEventListener('click', e => {
   showTab(b.dataset.tab);
   scrollTo(0, 0);
 });
-showTab(['tray', 'desk', 'trash'].includes(store.get('td-tab')) ? store.get('td-tab') : 'tray');
+showTab(['tray', 'desk', 'trash', 'agents'].includes(store.get('td-tab')) ? store.get('td-tab') : 'tray');
 
 // ── Building a ticket ────────────────────────────────────────────────
 function fmtStamp(iso) {
@@ -1267,7 +1306,7 @@ function fmtStamp(iso) {
   const clock = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
   return `${part({ weekday: 'short' })} ${part({ day: '2-digit' })} ${part({ month: 'short' })}, ${clock}`;
 }
-const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', DONE: '* DONE *', FYI: '- FYI -', OWNER: '> FROM YOU <' };
+const MARKS = { URGENT: '!! URGENT !!', ASK: '? ASK ?', DONE: '* DONE *', FYI: '- FYI -', TRACK: '# TRACKER #', OWNER: '> FROM YOU <' };
 const PRINTER_RULE = '='.repeat(42);
 // The mascot from the real printer's raster, 144 x 96 dots, as rectangles.
 const MASCOT = 'M24 0h96v16h-96zM24 16h16v16h-16zM48 16h48v16h-48zM104 16h16v16h-16zM8 32h128v16h-128zM24 48h96v16h-96zM32 64h8v16h-8zM48 64h8v16h-8zM88 64h8v16h-8zM104 64h8v16h-8z';
@@ -1442,7 +1481,7 @@ function deleteForGood(id) {
 
 // ── Status: where a ticket stands, worked out from its chat (and who is working on it) ──
 const STATUSES = {
-  working: 'Agent working', rewrite: 'Rewrite asked', waiting: 'Waiting for agent', reply: 'New reply', new: 'New',
+  working: 'Agent working', rewrite: 'Rewrite asked', waiting: 'Waiting for agent', 'agent-needs': 'Needs you', done: 'Done', track: 'Progress', reply: 'New reply', new: 'New',
   needs: 'Needs your answer', answered: 'Answered', seen: 'Seen by agent', read: 'Read', trashed: 'In the trash',
 };
 const STATUS_ORDER = Object.keys(STATUSES);
@@ -1457,11 +1496,29 @@ function status(t) {
   if (t.rewriteFor) return 'rewrite';
   const people = t.comments.filter(c => c.author === 'owner'), last = t.comments[t.comments.length - 1];
   if (people.some(c => !c.handled)) return 'waiting';
+  // What the agent said of it last (ticket state): needs you, or done; a person's comment clears it
+  if (t.agentState === 'needs') return 'agent-needs';
+  if (t.agentState === 'done') return 'done';
+  if (t.kind === 'TRACK') return 'track'; // a tracker never asks for an answer: it shows how far it got
   if (isUnread(t)) return last && last.author === 'agent' ? 'reply' : 'new';
+  // An ASK needs an answer until a person has written on it
   if (!people.length && (t.kind === 'ASK' || t.kind === 'URGENT')) return 'needs';
   if (last && last.author === 'agent') return 'answered';
   if (last) return 'seen';
   return 'read';
+}
+function progress(t) {
+  // A tracker's lines by their marks: ✅ done · 🔄 being built · ⬜ not started
+  const n = { done: 0, doing: 0, todo: 0 };
+  for (const line of t.lines) {
+    if (line.includes('✅')) n.done++;
+    else if (line.includes('🔄')) n.doing++;
+    else if (line.includes('⬜')) n.todo++;
+  }
+  const all = n.done + n.doing + n.todo;
+  if (!all) return 'Tracker';
+  if (n.done === all) return `✅ all ${all} done`;
+  return [n.done && `✅ ${n.done}`, n.doing && `🔄 ${n.doing}`, n.todo && `⬜ ${n.todo}`].filter(Boolean).join(' · ') + ` of ${all}`;
 }
 function drawStatus(el, t) {
   const st = status(t), who = workingOn(t);
@@ -1470,13 +1527,15 @@ function drawStatus(el, t) {
   let strip = el.querySelector('.work-strip');
   if (entry && t.state !== 'trash') {
     if (!strip) { strip = mk('div', 'work-strip'); el.querySelector('.paper').prepend(strip); }
+    const quiet = (Date.now() - Date.parse(entry.lastSeen)) / 60000;
     strip.replaceChildren(mk('span', 'work-dot'), autoDir(mk('span', '', `${entry.session} is working on this` + (entry.working.note ? `: ${entry.working.note}` : ''))));
+    if (quiet >= 5 && !entry.online) strip.append(mk('span', 'work-quiet', `· last heard ${ago(entry.lastSeen)}`));
     strip.title = `Since ${fmtTime(entry.working.since)}`;
   } else strip?.remove();
   el.classList.toggle('working', !!entry && t.state !== 'trash');
   for (const chip of el.querySelectorAll('.status')) {
     chip.dataset.st = st;
-    chip.textContent = st === 'working' && who ? `${who} working` : STATUSES[st];
+    chip.textContent = st === 'working' && who ? `${who} working` : st === 'track' ? progress(t) : st === 'agent-needs' && t.agentStateBy ? `${t.agentStateBy} needs you` : st === 'done' && t.agentStateBy ? `Done (${t.agentStateBy})` : STATUSES[st];
   }
   el.dataset.status = st;
 }
@@ -1484,8 +1543,8 @@ function drawStatus(el, t) {
 // ── Grouping and order in the lists ──────────────────────────────────
 // "group" is Manual: your own columns, which are the groups, in the order you dragged them. The rest are automatic.
 const GROUP_BY = { group: 'Manual', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status', none: 'One column' };
-const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'DONE', 'FYI'];
-const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', DONE: 'Done', FYI: 'For your information' };
+const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'TRACK', 'DONE', 'FYI'];
+const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', TRACK: 'Trackers', DONE: 'Done', FYI: 'For your information' };
 let groupBy = GROUP_BY[store.get('td-columns')] ? store.get('td-columns') : 'group';
 function groupOf(t) {
   // [sort key, heading]
@@ -2015,6 +2074,7 @@ function takeBoard(m) {
   const before = JSON.stringify(board.agents.map(a => a.working && [a.session, a.working.ticket]));
   board = { people: m.people || [], agents: m.agents || [] };
   drawOnlineButton();
+  drawAgentsPanel();
   if ($('#online').open) drawOnline();
   if (JSON.stringify(board.agents.map(a => a.working && [a.session, a.working.ticket])) !== before) {
     for (const [id, el] of els) { const t = tickets.get(id); if (t) drawStatus(el, t); }
@@ -2022,7 +2082,7 @@ function takeBoard(m) {
   }
 }
 function drawOnlineButton() {
-  const n = board.people.length + board.agents.filter(a => a.online).length;
+  const n = board.agents.filter(a => a.online || a.working).length;
   $('#online-btn .online-count').textContent = n ? String(n) : '';
   $('#online-btn .online-dot').classList.toggle('off', !n);
   $('#online-btn').setAttribute('aria-label', `Online: ${n}` + (members.joins.length ? `, ${members.joins.length} asking to join` : ''));
@@ -2151,7 +2211,58 @@ async function answerJoin(id, accept, role) {
   loadMembers();
 }
 function openOnline() { loadMembers(); drawOnline(); $('#new-token').hidden = true; $('#online').showModal(); }
-$('#online-btn').addEventListener('click', openOnline);
+// The Online button opens the Agents column (desktop) or tab (phone); Manage in it opens the roles and joins
+$('#online-btn').addEventListener('click', () => {
+  if (isPhone()) { showTab('agents'); scrollTo(0, 0); return; }
+  setAgentsOpen(!document.body.classList.contains('agents-open'));
+});
+$('#agents-manage').addEventListener('click', openOnline);
+$('#agents-hide').addEventListener('click', () => setAgentsOpen(false));
+function setAgentsOpen(open) {
+  document.body.classList.toggle('agents-open', open);
+  store.set('td-agents', open ? 'open' : 'closed');
+  drawAgentsPanel();
+}
+document.body.classList.toggle('agents-open', store.get('td-agents') !== 'closed');
+function drawAgentsPanel() {
+  // Every agent session by its --from name: working (on what, since when), online, or last heard from
+  const sessions = [...board.agents];
+  const working = sessions.filter(a => a.working), online = sessions.filter(a => !a.working && a.online);
+  const recent = sessions.filter(a => !a.working && !a.online);
+  const card = a => {
+    const row = mk('div', 'agent-card' + (a.working ? ' working' : ''));
+    const pic = memberPic({ kind: 'agent' });
+    const dot = mk('span', 'online-dot'); dot.classList.toggle('off', !a.online); pic.append(dot);
+    const label = a.agent !== 'this PC' && a.agent !== a.session ? `${a.session} (${a.agent})` : a.session;
+    row.append(pic, autoDir(mk('span', 'agent-name', label)));
+    row.append(mk('span', 'agent-seen', a.waiting ? 'Online, listening for comments' : a.online ? 'Online' : `Last heard ${ago(a.lastSeen)}`));
+    if (a.working) {
+      const t = tickets.get(a.working.ticket);
+      const line = mk('div', 'agent-work');
+      const link = mk('a', '', `#${a.working.ticket} ${t ? t.title : ''}`);
+      link.addEventListener('click', () => showTicket(a.working.ticket));
+      line.append('Working on ', link);
+      if (a.working.note) line.append(mk('span', 'note', ` · ${a.working.note}`));
+      line.append(mk('span', 'note', ` · since ${fmtShort(a.working.since)}`));
+      row.append(line);
+    }
+    return row;
+  };
+  const box = $('#agents-list-panel');
+  const parts = [];
+  if (working.length) parts.push(mk('div', 'agents-section', 'Working'), ...working.map(card));
+  if (online.length) parts.push(mk('div', 'agents-section', 'Online'), ...online.map(card));
+  if (recent.length) parts.push(mk('div', 'agents-section', 'Seen today'), ...recent.map(card));
+  const ppl = board.people.map(id => people.get(id)?.name || id);
+  if (ppl.length) parts.push(mk('div', 'agents-section', 'People here'), mk('div', 'agent-seen', ppl.join(', ')));
+  if (!sessions.length) parts.push(mk('p', 'hint', 'No agent has been heard from yet. Agents show here when they run the ticket command with --from NAME.'));
+  box.replaceChildren(...parts);
+  const n = sessions.filter(a => a.online || a.working).length;
+  $('#agents-sum').textContent = `${working.length} working · ${sessions.filter(a => a.online).length} online`;
+  $('#count-agents').textContent = n || '';
+  $('#agents-manage').hidden = !me?.owner;
+}
+setInterval(() => { drawAgentsPanel(); for (const [id, el] of els) { const t = tickets.get(id); if (t && el.classList.contains('working')) drawStatus(el, t); } }, 30000);
 $('#online-close').addEventListener('click', () => $('#online').close());
 $('#add-agent-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -3063,7 +3174,7 @@ async function newDraft() {
   const top = mk('div', 'draft-top');
   const kind = mk('select', 'draft-kind');
   kind.setAttribute('aria-label', 'Kind');
-  for (const [v, label] of [['OWNER', 'TO AGENT'], ['URGENT', 'URGENT'], ['ASK', 'ASK'], ['FYI', 'FYI'], ['DONE', 'DONE']]) { const o = mk('option', '', label); o.value = v; kind.append(o); }
+  for (const [v, label] of [['OWNER', 'TO AGENT'], ['URGENT', 'URGENT'], ['ASK', 'ASK'], ['FYI', 'FYI'], ['TRACK', 'TRACK'], ['DONE', 'DONE']]) { const o = mk('option', '', label); o.value = v; kind.append(o); }
   kind.addEventListener('change', () => { el.className = `ticket draft-ticket kind-${kind.value}`; });
   const to = mk('input', 'draft-to');
   to.setAttribute('aria-label', 'To agent'); to.placeholder = 'to agent'; to.setAttribute('list', 'draft-senders'); to.autocomplete = 'off';
@@ -3081,6 +3192,8 @@ async function newDraft() {
   groups.replaceChildren(...[...new Set([...tickets.values()].map(v => v.group).filter(Boolean))].sort().map(n => { const o = mk('option'); o.value = n; return o; }));
   const rewriteBox = mk('label', 'draft-rewrite');
   const rewrite = mk('input'); rewrite.type = 'checkbox';
+  rewrite.checked = store.get('td-rewrite') !== 'off'; // on unless you turned it off (kept on this browser)
+  rewrite.addEventListener('change', () => store.set('td-rewrite', rewrite.checked ? 'on' : 'off'));
   rewriteBox.append(rewrite, ' Agent rewrite');
   rewriteBox.title = 'An agent cleans up what you typed: the title, kind and group, missing details. Your original stays on the ticket.';
   const att = attacher(() => {});

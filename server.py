@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("TICKET_DESK_PORT", "4747"))
 DATA = Path(os.environ.get("TICKET_DESK_DATA", ROOT / "data"))
-KINDS = {"URGENT", "ASK", "DONE", "FYI"}
+KINDS = {"URGENT", "ASK", "DONE", "FYI", "TRACK"}  # TRACK: a progress tracker (its lines tick ✅ 🔄 ⬜)
+AGENT_STATES = {"working": "working", "needs-you": "needs", "done": "done"}  # ticket state ID ... -> stored value
 STATES = {"tray", "desk", "trash"}
 MAX_BODY = 1024 * 1024
 MAX_FILE = 20 * 1024 * 1024    # each attachment
@@ -42,7 +43,7 @@ ROLE_NAMES = {"read": "Read only", "reply": "Read and reply", "create": "Create 
 PEOPLE_DEFAULT_ROLE = "all"   # a teammate in people.json, until the owner sets another (what they had before roles)
 AGENT_DEFAULT_ROLE = "own"
 ONLINE_SECONDS = 180          # an agent heard from this recently is online (inbox --wait asks every 30 s)
-QUIET_MINUTES = 20            # an agent silent this long is no longer "working on" its ticket
+SEEN_WRITE_SECONDS = 60       # how often an agent's "last heard from" is written to the database
 JOIN_HOURS = 24               # an unanswered join request expires
 MAX_PENDING_JOINS = 20
 AGENT_PREFIX = "/api/agent/"  # the agents' API: token login, the one path Cloudflare Access lets through (Bypass)
@@ -106,6 +107,13 @@ CREATE TABLE IF NOT EXISTS joins (
   role TEXT,
   agent_id INTEGER REFERENCES agents(id),
   decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS presence (
+  agent TEXT NOT NULL,             -- the token agent's name, or "this PC"
+  session TEXT NOT NULL,           -- its --from name
+  last REAL NOT NULL,              -- when it was last heard from (unix seconds)
+  working TEXT,                    -- {"ticket", "note", "since"} while it says it works on a ticket
+  PRIMARY KEY (agent, session)
 );
 CREATE TABLE IF NOT EXISTS roles (
   member TEXT PRIMARY KEY,         -- person:<people.json id>
@@ -228,7 +236,8 @@ class Desk:
                                     ("tickets", "agent_id", "INTEGER"), ("tickets", "assignee", "TEXT"),
                                     ("tickets", "assign_pending", "INTEGER NOT NULL DEFAULT 0"), ("comments", "agent_id", "INTEGER"),
                                     ("tickets", "pos", "REAL"), ("tickets", "rewrite_for", "TEXT"),
-                                    ("tickets", "original", "TEXT")):
+                                    ("tickets", "original", "TEXT"), ("tickets", "agent_state", "TEXT"),
+                                    ("tickets", "agent_state_by", "TEXT"), ("tickets", "agent_state_at", "TEXT")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -362,6 +371,8 @@ class Desk:
             "comments": self._comments(row["id"]),
             **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" or row["opened_by"] else {}),
             # Agent rewrite: who is asked to clean it up, and what the person first wrote (kept, never lost)
+            # What the agent last said of it: working, needs (needs you) or done; cleared when a person comments
+            "agentState": row["agent_state"], "agentStateBy": row["agent_state_by"], "agentStateAt": row["agent_state_at"],
             "rewriteFor": row["rewrite_for"], "original": json.loads(row["original"]) if row["original"] else None,
         }
 
@@ -377,7 +388,7 @@ class Desk:
     def create(self, body, who=None):
         kind = clean_text(body.get("kind"), "kind").upper()
         if kind not in KINDS:
-            raise BadRequest("kind must be URGENT, ASK, DONE or FYI")
+            raise BadRequest("kind must be URGENT, ASK, DONE, FYI or TRACK")
         title = clean_text(body.get("title"), "title")
         lines = body.get("lines", [])
         if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
@@ -412,7 +423,7 @@ class Desk:
         # Its kind is the person's pick on the ticket (a request to an agent unless they say urgent, ask...)
         kind = str(body.get("kind") or "OWNER").upper()
         if kind not in KINDS | {"OWNER"}:
-            raise BadRequest("kind must be OWNER, URGENT, ASK, DONE or FYI")
+            raise BadRequest("kind must be OWNER, URGENT, ASK, DONE, FYI or TRACK")
         rewrite_for = original = None
         if body.get("rewrite"):
             rewrite_for = self._rewrite_target(assignee, to)
@@ -503,14 +514,17 @@ class Desk:
         """An agent rewrites a ticket's title and lines (a tracker ticking its parts, or a rewrite the person asked
         for), and its kind and group if given; place and chat stay, and a rewrite request is done."""
         t = self.get(ticket_id)
-        title = clean_text(body.get("title"), "title")
-        lines = body.get("lines", [])
-        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
-            raise BadRequest("lines must be a list of text")
-        split = [part for line in lines for part in line.split("\n")]
+        if "title" in body:
+            title = clean_text(body.get("title"), "title")
+            lines = body.get("lines", [])
+            if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+                raise BadRequest("lines must be a list of text")
+            split = [part for line in lines for part in line.split("\n")]
+        else:  # only the kind or the group changes: the title and lines stay as they are
+            title, split = t["title"], t["lines"]
         kind = str(body.get("kind") or t["kind"]).upper()
         if kind not in KINDS | {"OWNER"}:
-            raise BadRequest("kind must be URGENT, ASK, DONE, FYI or OWNER")
+            raise BadRequest("kind must be URGENT, ASK, DONE, FYI, TRACK or OWNER")
         group = clean_group(body["group"]) if "group" in body else t["group"] or None
         with self.db:
             self.db.execute("UPDATE tickets SET title=?, lines=?, kind=?, grp=?, rewrite_for=NULL WHERE id=?",
@@ -533,6 +547,15 @@ class Desk:
                 (ticket_id, text, now(), person),
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
+            # A person's word answers whatever the agent said of it ("needs you", "done"): it is theirs to act on again
+            self.db.execute("UPDATE tickets SET agent_state = NULL WHERE id = ?", (ticket_id,))
+        return self.get(ticket_id)
+
+    def set_agent_state(self, ticket_id, state, by):
+        self.get(ticket_id)
+        with self.db:
+            self.db.execute("UPDATE tickets SET agent_state = ?, agent_state_by = ?, agent_state_at = ? WHERE id = ?",
+                            (state, by, now(), ticket_id))
         return self.get(ticket_id)
 
     def mark_handled(self, ticket_id, rewrite_too=False):
@@ -767,11 +790,30 @@ class Hub:
 
 
 class Presence:
-    """Who is around, in memory: people with the page open, and agent sessions (an agent's --from name) with the
-    time they were last heard from, whether they are waiting on their inbox, and the ticket they are working on."""
+    """Who is around: people with the page open (in memory), and agent sessions (an agent's --from name) with the
+    time they were last heard from, whether they are waiting on their inbox, and the ticket they are working on.
+    The sessions are kept in the database too, so a restart doesn't empty the board. "Working on" lasts until the
+    agent says idle, done or needs-you, or the ticket goes to the trash: a busy agent can be quiet for an hour."""
 
     def __init__(self):
         self.sessions = {}
+        self.written = {}
+
+    def load(self):
+        for r in desk.db.execute("SELECT * FROM presence"):
+            self.sessions[(r["agent"], r["session"])] = {"agent": r["agent"], "session": r["session"], "last": r["last"],
+                                                         "waiting": 0, "working": json.loads(r["working"]) if r["working"] else None}
+
+    def _save(self, entry, force=True):
+        key = (entry["agent"], entry["session"])
+        if not force and entry["last"] - self.written.get(key, 0) < SEEN_WRITE_SECONDS:
+            return
+        self.written[key] = entry["last"]
+        with desk.db:
+            desk.db.execute("INSERT INTO presence (agent, session, last, working) VALUES (?,?,?,?) "
+                            "ON CONFLICT(agent, session) DO UPDATE SET last = excluded.last, working = excluded.working",
+                            (entry["agent"], entry["session"], entry["last"],
+                             json.dumps(entry["working"], ensure_ascii=False) if entry["working"] else None))
 
     def _get(self, who):
         key = (who.name, who.session)
@@ -785,34 +827,42 @@ class Presence:
         stamp = datetime.now(timezone.utc).timestamp()
         came = stamp - entry["last"] > ONLINE_SECONDS and not entry["waiting"]
         entry["last"] = stamp
+        self._save(entry, force=came)
         return came
 
     def waiting(self, who, delta):
         entry = self._get(who)
         entry["waiting"] = max(0, entry["waiting"] + delta)
         entry["last"] = datetime.now(timezone.utc).timestamp()
+        self._save(entry, force=False)
 
     def work(self, who, ticket_id, note):
-        self._get(who)["working"] = {"ticket": ticket_id, "note": note, "since": now()}
+        entry = self._get(who)
+        entry["working"] = {"ticket": ticket_id, "note": note, "since": now()}
+        entry["last"] = datetime.now(timezone.utc).timestamp()
+        self._save(entry)
 
     def idle(self, who):
-        self._get(who)["working"] = None
+        entry = self._get(who)
+        entry["working"] = None
+        self._save(entry)
 
     def drop_ticket(self, ticket_id):
         for entry in self.sessions.values():
             if entry["working"] and entry["working"]["ticket"] == ticket_id:
                 entry["working"] = None
+                self._save(entry)
 
     def board(self):
         stamp = datetime.now(timezone.utc).timestamp()
         agents = []
         for key, e in list(self.sessions.items()):
             age = stamp - e["last"]
-            if age > 86400 and not e["waiting"]:
-                del self.sessions[key]
+            if age > 86400 and not e["waiting"] and not e["working"]:
+                del self.sessions[key]  # a day without a word and nothing in hand: off the board
+                with desk.db:
+                    desk.db.execute("DELETE FROM presence WHERE agent = ? AND session = ?", key)
                 continue
-            if e["working"] and age > QUIET_MINUTES * 60 and not e["waiting"]:
-                e["working"] = None  # gone quiet: no longer working on it
             agents.append({"agent": e["agent"], "session": e["session"], "online": bool(e["waiting"]) or age <= ONLINE_SECONDS,
                            "waiting": bool(e["waiting"]), "lastSeen": datetime.fromtimestamp(e["last"], timezone.utc).isoformat(timespec="seconds"),
                            "working": e["working"]})
@@ -1217,7 +1267,7 @@ async def create(request):
 async def open_ticket(request):
     who(request).need("create", "open tickets")
     ticket = desk.open(await read_json(request), request.get("person"))
-    log.info("owner opened #%d", ticket["id"])
+    log.info("owner opened #%d%s", ticket["id"], f", rewrite asked of {ticket['rewriteFor']}" if ticket["rewriteFor"] else "")
     hub.comment_arrived()
     await hub.publish({"type": "new", "ticket": ticket})
     return json_response(ticket, 201)
@@ -1370,15 +1420,47 @@ async def working(request):
     me = who(request)
     number = body.get("ticket")
     if number is None:
+        # Idle: the ticket it was on goes back to what its chat says (unless it was marked done or needs-you)
+        held = (presence._get(me)["working"] or {}).get("ticket")
         presence.idle(me)
+        if held:
+            try:
+                t = desk.get(held)
+            except NotFound:
+                t = None
+            if t and t["agentState"] == "working" and t["agentStateBy"] == me.session:
+                await hub.publish({"type": "update", "ticket": desk.set_agent_state(held, None, None)})
     else:
         if not isinstance(number, int) or isinstance(number, bool):
             raise BadRequest("ticket must be a ticket number")
         desk.get(number)
         note = clean_text(body.get("note"), "note", empty_ok=True)[:120]
         presence.work(me, number, note)
+        await hub.publish({"type": "update", "ticket": desk.set_agent_state(number, "working", me.session)})
     await hub.push_presence()
     return json_response(presence.board())
+
+
+async def agent_state(request):
+    """An agent says where a ticket stands: {"ticket": N, "state": "working" | "needs-you" | "done", "note": "..."}.
+    working also shows the working sign; needs-you and done clear it."""
+    body = await read_json(request)
+    me = who(request)
+    me.need("reply", "set a ticket's state")
+    number, state = body.get("ticket"), body.get("state")
+    if not isinstance(number, int) or isinstance(number, bool):
+        raise BadRequest("ticket must be a ticket number")
+    if state not in AGENT_STATES:
+        raise BadRequest("state must be working, needs-you or done")
+    note = clean_text(body.get("note"), "note", empty_ok=True)[:120]
+    ticket = desk.set_agent_state(number, AGENT_STATES[state], me.session)
+    if state == "working":
+        presence.work(me, number, note)
+    else:
+        presence.drop_ticket(number)
+    await hub.publish({"type": "update", "ticket": ticket})
+    await hub.push_presence()
+    return json_response(ticket)
 
 
 async def online(request):
@@ -1477,6 +1559,7 @@ def make_app():
         web.post(a + "uploads", upload),
         web.get(a + r"files/{id:\d+}", get_file),
         web.post(a + "working", working),
+        web.post(a + "state", agent_state),
         web.get(a + "online", online),
         web.get(a + "members", members),
     ])
@@ -1519,6 +1602,7 @@ def main():
     page = page.replace(b"<!--VENDOR-->", vendor, 1)
     desk = Desk(DATA / "desk.sqlite3")
     desk.sweep_pending()
+    presence.load()
     log.info("Ticket Desk on http://%s:%d", HOST, PORT)
     web.run_app(make_app(), host=HOST, port=PORT, access_log=None, print=None, shutdown_timeout=1)
 
