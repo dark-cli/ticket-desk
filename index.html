@@ -66,7 +66,7 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 body.agents-open { --agents-w: 290px; }
 #agents-col { grid-column: 3; grid-row: 1; overflow-y: auto; border-inline-start: 1px solid var(--line); padding: 10px 12px 30px; background: var(--bg); }
 body:not(.agents-open) #agents-col { display: none; }
-@media (min-width: 701px) { body.agents-open #bin { inset-inline-end: calc(var(--agents-w) + 14px); } body.agents-open #trash-panel { inset-inline-end: var(--agents-w); } }
+@media (min-width: 701px) { body.agents-open #bin { inset-inline-end: calc(var(--agents-w) + 14px); inset-block-end: 66px; } body.agents-open #trash-panel { inset-inline-end: var(--agents-w); } }
 #desk { grid-column: 2; grid-row: 1; }
 #tray-col { grid-column: 1; grid-row: 1; }
 .agents-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -596,6 +596,10 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .draft-rewrite { display: inline-flex; align-items: center; gap: 4px; font: 600 12px/1.3 var(--ui); color: var(--ink); cursor: pointer; }
 .draft-rewrite input { width: auto; }
 .draft-foot { display: flex; align-items: center; gap: 6px; justify-content: end; }
+.draft-badge { font: 700 10px/16px var(--ui); letter-spacing: .08em; padding: 0 6px; border-radius: 3px; border: 1.5px dashed var(--faded); color: var(--faded); }
+.draft-ticket .paper { outline: 2px dashed color-mix(in srgb, var(--faded) 45%, transparent); outline-offset: -5px; }
+.draft-discard { margin-inline-start: auto; min-height: 26px !important; min-width: 26px; padding: 0 8px; border: 0 !important; color: var(--faded); background: transparent; font-size: 15px; line-height: 1; }
+.draft-discard[data-sure] { color: var(--danger); font-size: 12px; }
 .draft-hint { flex: 1; font: 11px/1.3 var(--ui); color: var(--faded); }
 .draft-foot button { min-height: 28px; font-size: 12px; }
 .draft-foot button:not(.primary) { color: var(--ink); background: transparent; border-color: #c9c5bb; }
@@ -3206,8 +3210,9 @@ $('#new-form').addEventListener('submit', async e => {
 
 // ── A new ticket, written in place at the top of the tray ────────────
 let draft = null;
-async function newDraft() {
-  if (isPhone()) { showTab('tray'); scrollTo(0, 0); }
+async function newDraft(saved = null) {
+  // saved: a draft kept on this browser, put back as it was (no sound, no focus)
+  if (!saved && isPhone()) { showTab('tray'); scrollTo(0, 0); }
   if (draft) { draft.title.focus(); return; }
   const el = mk('article', 'ticket draft-ticket kind-OWNER');
   const paper = mk('div', 'paper');
@@ -3220,7 +3225,13 @@ async function newDraft() {
   to.setAttribute('aria-label', 'To agent'); to.placeholder = 'to agent'; to.setAttribute('list', 'draft-senders'); to.autocomplete = 'off';
   to.value = store.get('td-last-to') || 'clinic-main';
   const senders = mk('datalist'); senders.id = 'draft-senders';
-  top.append(kind, mk('span', 'draft-arrow', '→'), to, senders);
+  const discard = button('×', () => {
+    if (draftEmpty() || discard.dataset.sure) { dropDraft(); return; }
+    discard.dataset.sure = '1'; discard.textContent = 'Discard?';
+    setTimeout(() => { delete discard.dataset.sure; discard.textContent = '×'; }, 3000);
+  }, 'draft-discard');
+  discard.setAttribute('aria-label', 'Discard this draft'); discard.title = 'Discard this draft';
+  top.append(mk('span', 'draft-badge', 'DRAFT'), kind, mk('span', 'draft-arrow', '→'), to, senders, discard);
   const title = autoDir(mk('input', 'draft-title'));
   title.placeholder = 'Title'; title.setAttribute('aria-label', 'Title'); title.autocomplete = 'off'; title.maxLength = 300;
   const body = autoDir(mk('textarea', 'draft-body'));
@@ -3240,8 +3251,8 @@ async function newDraft() {
   pasteInto(body, att);
   meta.append(group, groups, rewriteBox, att.clip, att.input);
   const foot = mk('div', 'draft-foot');
-  const save = button('Save', () => saveDraft(), 'primary');
-  foot.append(mk('span', 'draft-hint', coarse.matches ? '' : 'Enter: to the details · Ctrl+Enter or click away: save'), button('Discard', () => dropDraft()), save);
+  const save = button('Submit', () => saveDraft(), 'primary');
+  foot.append(mk('span', 'draft-hint', coarse.matches ? 'Stays here as a draft until you submit it' : 'Stays here as a draft until you submit it · Ctrl+Enter submits'), save);
   paper.append(top, title, body, att.list, meta, foot);
   el.append(paper);
   el.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); el.classList.add('drop-hover'); } });
@@ -3250,27 +3261,43 @@ async function newDraft() {
   el.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveDraft(); return; }
     if (e.key === 'Enter' && e.target === title && !e.isComposing) { e.preventDefault(); body.focus(); return; }
-    if (e.key === 'Escape') { e.stopPropagation(); if (draftEmpty()) dropDraft(); }
+    if (e.key === 'Escape') { e.stopPropagation(); e.target.blur?.(); }
   });
+  // Kept on this browser as you write, so it waits here across reloads (files have to be added again)
+  el.addEventListener('input', keepDraft);
+  el.addEventListener('change', keepDraft);
   body.addEventListener('input', () => { body.style.height = 'auto'; body.style.height = Math.min(body.scrollHeight + 2, 320) + 'px'; });
   draft = { el, kind, to, title, body, group, rewrite, att, saving: false };
   $('#draft-slot').replaceChildren(el);
-  if (!isPhone()) $('#tray-col').scrollTop = 0;
-  if (!calm) el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 220, easing: 'ease-out' });
-  play('unfold');
-  title.focus();
+  if (saved) {
+    kind.value = saved.kind || 'OWNER'; el.className = `ticket draft-ticket kind-${kind.value}`;
+    to.value = saved.to ?? to.value; title.value = saved.title || ''; body.value = saved.body || ''; group.value = saved.group || '';
+    if (typeof saved.rewrite === 'boolean') rewrite.checked = saved.rewrite;
+  } else {
+    if (!isPhone()) $('#tray-col').scrollTop = 0;
+    if (!calm) el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 220, easing: 'ease-out' });
+    play('unfold');
+    title.focus();
+    keepDraft();
+  }
   api('GET', '/api/senders').then(names => senders.replaceChildren(...names.map(n => { const o = mk('option'); o.value = n; return o; }))).catch(() => {});
+}
+function keepDraft() {
+  if (!draft) { store.set('td-draft', ''); return; }
+  const d = draft;
+  store.set('td-draft', JSON.stringify({ kind: d.kind.value, to: d.to.value, title: d.title.value, body: d.body.value, group: d.group.value, rewrite: d.rewrite.checked }));
 }
 const draftEmpty = () => !draft || (!draft.title.value.trim() && !draft.body.value.trim() && !draft.att.files.length);
 function dropDraft() {
   if (!draft) return;
   draft.el.remove();
   draft = null;
+  keepDraft();
   play('fold');
 }
 async function saveDraft() {
   if (!draft || draft.saving) return;
-  if (draftEmpty()) { dropDraft(); return; }
+  if (!draft.title.value.trim() && !draft.body.value.trim()) { toast('Write a title first'); draft.title.focus(); return; }
   const d = draft;
   let title = d.title.value.trim(), text = d.body.value.trim();
   if (!title) { title = text.split('\n')[0].slice(0, 120); } // details only: their first line is the title
@@ -3281,18 +3308,15 @@ async function saveDraft() {
     const files = await uploadFiles(d.att.files);
     const t = await send('POST', '/api/tickets/open', { to, title, text, files, kind: d.kind.value, group: d.group.value.trim(), rewrite: d.rewrite.checked });
     store.set('td-last-to', to);
-    if (draft === d) { d.el.remove(); draft = null; }
+    if (draft === d) { d.el.remove(); draft = null; keepDraft(); }
     apply(t);
     markSeen(t.id);
     play('send');
     toast(`Ticket ${number(t.id)} sent to ${to}` + (d.rewrite.checked ? ', to be rewritten' : ''));
   } catch { d.saving = false; d.el.classList.remove('saving'); }
 }
-// Clicking away saves it (or drops it when it is empty); a window or notice of the desk doesn't count
-document.addEventListener('pointerdown', e => {
-  if (!draft || draft.el.contains(e.target) || e.target.closest('dialog, #toast, #look, #new-btn')) return;
-  saveDraft();
-}, true);
+// A draft written before (this browser) waits on the tray again; clicking away never sends or drops it
+try { const saved = JSON.parse(store.get('td-draft') || 'null'); if (saved) newDraft(saved); } catch {}
 
 // ── The tray's width: drag its edge (desktop) ────────────────────────
 const TRAY_MIN = 260, TRAY_MAX = 900;
