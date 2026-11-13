@@ -1561,8 +1561,15 @@ desk.addEventListener('wheel', e => {
 }, { passive: false });
 const touches = new Map();
 let pan = null, pinch = null;
+// The middle button pans from anywhere on the desk, a ticket included (its own handlers only take the left button);
+// the left button and a finger pan only from empty desk.
+const middle = e => e.pointerType === 'mouse' && e.button === 1;
+let pannedAt = 0;
+desk.addEventListener('mousedown', e => { if (e.button === 1 && !isPhone()) e.preventDefault(); }); // no autoscroll, no paste
+desk.addEventListener('auxclick', e => { if (e.button === 1 && Date.now() - pannedAt < 300) e.preventDefault(); }); // a pan isn't a click on a link
 desk.addEventListener('pointerdown', e => {
-  if (isPhone() || e.target.closest('.ticket, #zoom')) return;
+  if (isPhone() || e.target.closest('#zoom') || (e.target.closest('.ticket') && !middle(e))) return;
+  if (middle(e)) e.preventDefault();
   desk.setPointerCapture(e.pointerId);
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 1) pan = { x: e.clientX, y: e.clientY };
@@ -1581,6 +1588,7 @@ desk.addEventListener('pointermove', e => {
     zoomAt(d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
     pinch = d;
   } else if (pan) {
+    if (e.clientX !== pan.x || e.clientY !== pan.y) pannedAt = Date.now();
     view.x += e.clientX - pan.x;
     view.y += e.clientY - pan.y;
     pan = { x: e.clientX, y: e.clientY };
