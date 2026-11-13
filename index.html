@@ -1482,14 +1482,15 @@ function drawStatus(el, t) {
 }
 
 // ── Grouping and order in the lists ──────────────────────────────────
-const GROUP_BY = { group: 'Group', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status', none: 'One column' };
+// "group" is Manual: your own columns, which are the groups, in the order you dragged them. The rest are automatic.
+const GROUP_BY = { group: 'Manual', from: 'Agent', assignee: 'Assigned to', kind: 'Kind', status: 'Status', none: 'One column' };
 const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'DONE', 'FYI'];
 const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', DONE: 'Done', FYI: 'For your information' };
 let groupBy = GROUP_BY[store.get('td-columns')] ? store.get('td-columns') : 'group';
 function groupOf(t) {
   // [sort key, heading]
   switch (groupBy) {
-    case 'group': return t.group ? ['1' + t.group.toLowerCase(), t.group] : ['0', 'No group'];
+    case 'group': return t.group ? ['0' + t.group.toLowerCase(), t.group] : ['~', 'No group']; // the ungrouped last, by New column
     case 'from': return t.from ? ['0' + t.from.toLowerCase(), t.from] : ['1', 'No agent'];
     case 'kind': return [String(KIND_ORDER.indexOf(t.kind)), KIND_NAMES[t.kind] || t.kind];
     case 'status': { const st = status(t); return [String(STATUS_ORDER.indexOf(st)).padStart(2, '0'), STATUSES[st]]; }
@@ -1497,6 +1498,9 @@ function groupOf(t) {
     default: return ['', ''];
   }
 }
+function colOrder() { try { return JSON.parse(store.get('td-col-order') || '[]'); } catch { return []; } }
+function setColOrder(names) { store.set('td-col-order', JSON.stringify([...new Set(names.filter(Boolean))])); }
+const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // group keys in plain order ('~', No group, last)
 function orderIn(t) {
   // Tray: newest first. Desk: last moved first. Trash: last thrown first.
   if (t.state === 'tray') return -t.id;
@@ -1515,7 +1519,7 @@ function arrange(container) {
   // Headings only on the phone's desk tab; the tray and the trash stay plain, newest first
   const grouped = desking && isPhone() && groupBy !== 'none';
   const keyed = list.map(([el, t]) => ({ el, t, g: grouped ? groupOf(t) : ['', ''], o: orderIn(t) }));
-  keyed.sort((a, b) => a.g[0].localeCompare(b.g[0]) || a.o - b.o);
+  keyed.sort((a, b) => byCode(a.g[0], b.g[0]) || a.o - b.o);
   if (!heads.has(container)) heads.set(container, new Map());
   const known = heads.get(container), want = [], used = new Set();
   let last = null;
@@ -1548,20 +1552,23 @@ function gridColumn(key, name) {
     gridCols.set(key, col);
   }
   col.querySelector('.col-name').textContent = name;
-  col.dataset.group = groupBy === 'group' && key !== '0' ? name : '';
+  col.dataset.group = groupBy === 'group' && key !== '~' ? name : '';
   col.querySelector('.col-head').title = col.dataset.group ? 'Click to rename this column (its group)' : '';
   return col;
 }
 function arrangeColumns(list) {
   for (const h of plane.querySelectorAll(':scope > .group-head')) h.remove();
   const byKey = new Map();
-  if (groupBy === 'group') byKey.set('0', { name: 'No group', items: [] }); // the ungrouped always have their column
+  if (groupBy === 'group') byKey.set('~', { name: 'No group', items: [] }); // the ungrouped always have their column
   for (const [el, t] of list) {
     const [key, name] = groupBy === 'none' ? ['', 'Desk'] : groupOf(t);
     if (!byKey.has(key)) byKey.set(key, { name, items: [] });
     byKey.get(key).items.push({ el, t });
   }
-  const keys = [...byKey.keys()].sort((a, b) => a.localeCompare(b));
+  // Manual: the columns in the order you made them (kept on this browser), new groups after them; No group last
+  const order = groupBy === 'group' ? colOrder() : [];
+  const at = key => { const i = order.indexOf(byKey.get(key).name); return key === '~' ? 1e6 : i < 0 ? 1e5 : i; };
+  const keys = [...byKey.keys()].sort((a, b) => at(a) - at(b) || byCode(a, b));
   const want = keys.map(key => {
     const { name, items } = byKey.get(key);
     const col = gridColumn(key, name);
@@ -1623,6 +1630,7 @@ function dropInGrid(t, target) {
     let n = names.size + 1;
     while (names.has(`Column ${n}`)) n++;
     own.group = fresh ? `Column ${n}` : target.col.dataset.group || '';
+    if (fresh) setColOrder([...[...plane.querySelectorAll('.grid-col')].map(c => c.dataset.group), own.group]);
   } else if (t.state === 'desk' && groupOf(t)[0] !== target.col.dataset.key) {
     toast(`Columns are by ${GROUP_BY[groupBy].toLowerCase()} now: it stays in its own`);
   }
@@ -1647,10 +1655,55 @@ function renameColumn(name) {
 }
 function arrangeAll() { arrange(tray); arrange(plane); arrange($('#trash-list')); }
 function setGroupBy(value) {
-  groupBy = GROUP_BY[value] ? value : 'group';
+  value = GROUP_BY[value] ? value : 'group';
+  // To Manual from automatic columns on the grid: they become your columns, as they are now
+  if (value === 'group' && groupBy !== 'group' && gridMode()) { freezeColumns(); return; }
+  groupBy = value;
   store.set('td-columns', groupBy);
   for (const s of document.querySelectorAll('.group-by')) s.value = groupBy;
   arrangeAll();
+}
+function manualName(t) {
+  // The column a ticket sits in under the automatic columns, as a group name ('' = No group)
+  switch (groupBy) {
+    case 'from': return t.from || '';
+    case 'assignee': return t.assignee?.name || '';
+    case 'kind': return KIND_NAMES[t.kind] || t.kind;
+    case 'status': return STATUSES[status(t)];
+    case 'group': return t.group || '';
+    default: return '';
+  }
+}
+function freezeColumns() {
+  // The automatic columns become Manual ones where they stand: each column a group, each ticket keeping its place.
+  // Undo puts the groups, the order and the columns back.
+  const was = groupBy, before = [], shown = [];
+  for (const col of plane.querySelectorAll('.grid-col:not(.new-col)')) {
+    [...col.querySelectorAll('.col-list > .ticket')].forEach((el, i) => {
+      const t = tickets.get(Number(el.dataset.id));
+      if (!t) return;
+      before.push({ id: t.id, group: t.group || '', pos: t.pos ?? null });
+      const change = {};
+      const name = manualName(t);
+      if (!shown.includes(name)) shown.push(name);
+      if ((t.group || '') !== name) change.group = name;
+      if (t.pos !== i + 1) change.pos = i + 1;
+      if (Object.keys(change).length) move(t, change);
+    });
+  }
+  if (was !== 'group') setColOrder(shown); // the columns stay in the order they were shown
+  groupBy = 'group';
+  store.set('td-columns', groupBy);
+  for (const s of document.querySelectorAll('.group-by')) s.value = groupBy;
+  arrangeAll();
+  if (was === 'group') return;
+  toast(`Columns are Manual now: each ${GROUP_BY[was].toLowerCase()} column became a group`, { label: 'Undo', run: () => {
+    for (const b of before) { const t = tickets.get(b.id); if (t && ((t.group || '') !== b.group || t.pos !== b.pos)) move(t, { group: b.group, pos: b.pos }); }
+    groupBy = was;
+    store.set('td-columns', groupBy);
+    for (const s of document.querySelectorAll('.group-by')) s.value = groupBy;
+    arrangeAll();
+  } });
 }
 for (const s of document.querySelectorAll('.group-by')) {
   s.replaceChildren(...Object.entries(GROUP_BY).map(([v, label]) => { const o = mk('option', '', label); o.value = v; return o; }));
@@ -1675,7 +1728,7 @@ $('#layout-select').addEventListener('change', e => setLayout(e.target.value));
 $('#tidy').addEventListener('click', () => {
   const onDesk = [...tickets.values()].filter(t => t.state === 'desk')
     .map(t => ({ t, g: groupBy === 'none' ? ['', ''] : groupOf(t) }))
-    .sort((a, b) => a.g[0].localeCompare(b.g[0]) || orderIn(a.t) - orderIn(b.t));
+    .sort((a, b) => byCode(a.g[0], b.g[0]) || orderIn(a.t) - orderIn(b.t));
   const cols = new Map();
   onDesk.forEach(({ t, g }, i) => {
     const key = groupBy === 'none' ? String(Math.floor(i / 3)) : g[0];
@@ -1714,7 +1767,7 @@ function saveGroup(name) {
   if (renaming !== null) { // a column renamed: every ticket of its group moves with it
     const from = renaming;
     renaming = null;
-    if (name && name !== from) { play('tick'); for (const v of [...tickets.values()]) if (v.group === from) move(v, { group: name }); }
+    if (name && name !== from) { setColOrder(colOrder().map(n => (n === from ? name : n))); play('tick'); for (const v of [...tickets.values()]) if (v.group === from) move(v, { group: name }); }
     return;
   }
   const t = tickets.get(groupFor);
@@ -2621,6 +2674,7 @@ function beginDrag(e, el) {
     if (!moved) {
       if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
       moved = true;
+      if (gridMode() && groupBy !== 'group') freezeColumns(); // moving tickets by hand: the columns become Manual
       drag = { id };
       play('pick');
       dragLayer.append(el);
