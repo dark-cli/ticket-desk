@@ -354,7 +354,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   .col-label, .desk-label { display: none; }
   #desk { overflow: visible; touch-action: auto; cursor: default; background: none !important; }
   #plane { position: static; transform: none !important; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 24px; }
-  #plane .ticket { position: relative !important; left: auto !important; top: auto !important; z-index: auto !important; }
+  #plane .ticket, #trash-list .ticket { position: relative !important; left: auto !important; top: auto !important; z-index: auto !important; }
   #zoom, #bin, .actions, #tray-resize { display: none !important; }
   #tray { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; padding: 12px 16px 24px; }
   .empty, #desk-empty { position: static; display: grid; justify-items: center; gap: 10px; padding: 72px 24px; font-size: 15px; line-height: 1.5; }
@@ -366,23 +366,24 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   #desk-empty[hidden], .empty[hidden] { display: none; }
 
   /* A ticket in a list: a short stub of the same receipt — kind and time, title, three lines, number, sender, chat */
-  #tray .ticket, #plane .ticket { width: 100%; max-width: 560px; margin-inline: auto; cursor: pointer; touch-action: pan-y; }
-  #tray .ticket .paper, #plane .ticket .paper { --saw: 10px; padding: 18px 18px 16px; font: 14px/1.5 var(--mono); transition: none; }
+  #tray .ticket, #plane .ticket, #trash-list .ticket { width: 100%; max-width: 560px; margin-inline: auto; cursor: pointer; touch-action: pan-y; }
+  #tray .ticket .paper, #plane .ticket .paper, #trash-list .ticket .paper { --saw: 10px; padding: 18px 18px 16px; font: 14px/1.5 var(--mono); transition: none; }
   #tray .ticket :is(.head, .closing, .sender, .thread, .composer),
-  #plane .ticket :is(.head, .closing, .sender, .thread, .composer) { display: none; }
-  #tray .stub-top, #plane .stub-top { display: flex; align-items: center; gap: 8px; font: 700 12px/20px var(--mono); letter-spacing: .08em; color: var(--ink); }
+  #plane .ticket :is(.head, .closing, .sender, .thread, .composer),
+  #trash-list .ticket :is(.head, .closing, .sender, .thread, .composer) { display: none; }
+  #tray .stub-top, #plane .stub-top, #trash-list .stub-top { display: flex; align-items: center; gap: 8px; font: 700 12px/20px var(--mono); letter-spacing: .08em; color: var(--ink); }
   .stub-mark { padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 3px; }
   .kind-URGENT .stub-mark { background: var(--ink); color: var(--paper); }
   .stub-time { margin-inline-start: auto; font-weight: 400; letter-spacing: 0; color: var(--faded); }
   .unread .stub-time::before { content: "● "; color: var(--accent); }
-  #tray .ticket.unread::after, #plane .ticket.unread::after { display: none; }
-  #tray .ticket .title, #plane .ticket .title { margin-top: 10px; font-size: 15px; line-height: 1.4; max-width: none; }
-  #tray .ticket .body, #plane .ticket .body {
+  #tray .ticket.unread::after, #plane .ticket.unread::after, #trash-list .ticket.unread::after { display: none; }
+  #tray .ticket .title, #plane .ticket .title, #trash-list .ticket .title { margin-top: 10px; font-size: 15px; line-height: 1.4; max-width: none; }
+  #tray .ticket .body, #plane .ticket .body, #trash-list .ticket .body {
     margin-top: 6px; max-width: none; max-height: calc(3 * 1.5em); overflow: hidden; font-size: 13px; color: #3b3a35;
     -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent);
   }
-  #tray .ticket .body .md *, #plane .ticket .body .md * { margin: 0; }
-  #tray .stub-meta, #plane .stub-meta {
+  #tray .ticket .body .md *, #plane .ticket .body .md *, #trash-list .ticket .body .md * { margin: 0; }
+  #tray .stub-meta, #plane .stub-meta, #trash-list .stub-meta {
     display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px;
     border-top: 1.5px dashed #c9c5bb; font: 12px/1.4 var(--mono); color: var(--faded);
   }
@@ -426,26 +427,26 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   .settings-body { padding: 16px 18px 20px; font-size: 14px; }
 
   /* Tapped: the stub unfolds into the whole receipt, its chat and a text box, in place */
-  :is(#tray, #plane) .ticket.expanded { --dot: calc((min(100vw, 592px) - 32px) / 640); cursor: default; }
-  :is(#tray, #plane) .ticket.expanded .paper { padding: calc(44 * var(--dot)) 18px 28px; font-size: 13.5px; --line-h: 21px; }
-  :is(#tray, #plane) .ticket.expanded :is(.head, .closing, .sender) { display: block; }
-  :is(#tray, #plane) .ticket.expanded .thread { display: grid; gap: 14px; padding-top: 14px; }
-  :is(#tray, #plane) .ticket.expanded .thread:empty { display: none; }
-  :is(#tray, #plane) .ticket.expanded :is(.stub-top, .stub-meta) { display: none; }
-  :is(#tray, #plane) .ticket.expanded .title { margin-top: var(--line-h); font-size: inherit; }
-  :is(#tray, #plane) .ticket.expanded .body { max-height: none; overflow: visible; -webkit-mask: none; mask: none; font-size: inherit; color: inherit; margin-top: var(--line-h); }
-  :is(#tray, #plane) .ticket.expanded .body .md p, :is(#tray, #plane) .ticket.expanded .body .md :is(ul, ol, pre, blockquote, table) { margin: 0 0 10px; }
-  :is(#tray, #plane) .ticket.expanded .rule { font-size: calc((min(100vw, 592px) - 68px) / 42 / .62); } /* the 42 signs fit the width */
-  :is(#tray, #plane) .ticket.expanded.unread .stub-time::before { content: none; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded { --dot: calc((min(100vw, 592px) - 32px) / 640); cursor: default; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .paper { padding: calc(44 * var(--dot)) 18px 28px; font-size: 13.5px; --line-h: 21px; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded :is(.head, .closing, .sender) { display: block; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .thread { display: grid; gap: 14px; padding-top: 14px; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .thread:empty { display: none; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded :is(.stub-top, .stub-meta) { display: none; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .title { margin-top: var(--line-h); font-size: inherit; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .body { max-height: none; overflow: visible; -webkit-mask: none; mask: none; font-size: inherit; color: inherit; margin-top: var(--line-h); }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .body .md p, :is(#tray, #plane, #trash-list) .ticket.expanded .body .md :is(ul, ol, pre, blockquote, table) { margin: 0 0 10px; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .rule { font-size: calc((min(100vw, 592px) - 68px) / 42 / .62); } /* the 42 signs fit the width */
+  :is(#tray, #plane, #trash-list) .ticket.expanded.unread .stub-time::before { content: none; }
   .ticket .head { cursor: pointer; }
-  #tray .ticket, #plane .ticket { -webkit-touch-callout: none; }
+  #tray .ticket, #plane .ticket, #trash-list .ticket { -webkit-touch-callout: none; }
   .ticket.expanded .note-meta { font-size: 11px; display: flex; align-items: center; gap: 6px; }
   .ticket.expanded .avatar { width: 24px; height: 24px; font-size: 10px; }
   .ticket.expanded .agent-avatar svg { width: 16px; height: 11px; }
   .ticket.expanded .note.agent { padding-inline-start: 11px; }
   .ticket.expanded .note-text { margin-top: 4px; }
   .ticket.expanded .fold-toggle { min-height: 36px; padding: 4px 14px; font-size: 12px; }
-  :is(#tray, #plane) .ticket.expanded .composer { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 8px; margin-top: 16px; scroll-margin-bottom: 8px; }
+  :is(#tray, #plane, #trash-list) .ticket.expanded .composer { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 8px; margin-top: 16px; scroll-margin-bottom: 8px; }
   .ticket.expanded .composer textarea { grid-column: 2; }
   .ticket.expanded .clip { width: 44px; min-width: 44px; min-height: 44px; border-radius: 10px; }
   .ticket.expanded .pending button { min-width: 36px; min-height: 36px; }
@@ -509,6 +510,76 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
   dialog[open]:not(#lightbox) { animation: sheet-up .24s cubic-bezier(.2,.7,.3,1); }
   dialog[open]::backdrop { animation: fade-in .24s ease-out; }
 }
+/* Kinds: each its own colour, a stripe down the receipt's edge and its stamp */
+.kind-URGENT { --kind: #d92d20; --on-kind: #fff; }
+.kind-ASK { --kind: #e88a00; --on-kind: #241a00; }
+.kind-DONE { --kind: #12a150; --on-kind: #fff; }
+.kind-FYI { --kind: #5d6b82; --on-kind: #fff; }
+.kind-OWNER { --kind: #7a5af8; --on-kind: #fff; }
+.ticket .paper { box-shadow: inset 5px 0 0 var(--kind, transparent); }
+.ticket .stub-mark { background: var(--kind) !important; border-color: var(--kind) !important; color: var(--on-kind) !important; }
+.ticket .mark { color: var(--kind); }
+/* Status: where the ticket stands, one chip on the stub and on the open receipt */
+.status {
+  display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: 9px; white-space: nowrap;
+  font: 700 10.5px/18px var(--ui); letter-spacing: .02em; color: var(--st); background: color-mix(in srgb, var(--st) 13%, transparent);
+}
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--st); }
+.status[data-st="working"]::before { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.6); opacity: .45; } }
+.status[data-st="new"], .status[data-st="reply"] { --st: #1f6feb; }
+.status[data-st="working"] { --st: #0b8f8f; }
+.status[data-st="waiting"] { --st: #b26b00; }
+.status[data-st="needs"] { --st: #c4320a; }
+.status[data-st="answered"] { --st: #12873f; }
+.status[data-st="seen"], .status[data-st="read"], .status[data-st="trashed"] { --st: #6a665c; }
+.head-status { position: absolute; inset-block-start: calc(-28 * var(--dot)); inset-inline-start: 0; }
+.stub-top .status { letter-spacing: .02em; }
+.tag { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid #c9c5bb; font: 600 10.5px/16px var(--ui); color: var(--faded); white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+/* The trash shows the tickets themselves, greyed */
+#trash-list .ticket .paper { filter: grayscale(.7) drop-shadow(0 1px 1.5px rgba(0,0,0,.22)); opacity: .9; }
+#trash-list .composer { display: none !important; }
+/* Group headings in the lists */
+.group-head { flex-basis: 100%; grid-column: 1 / -1; margin: 6px 0 -6px; font: 650 12px/1.3 var(--ui); color: var(--muted); letter-spacing: .03em; display: flex; gap: 6px; align-items: baseline; }
+.group-head .count { font-weight: 400; }
+.bar-select { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+select { font: inherit; font-size: 13px; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-height: 32px; }
+@media (min-width: 701px) {
+  #trash-panel { width: min(470px, 100vw); }
+  #trash-list { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 14px 14px 30px; }
+  #trash-list .actions { opacity: 1; }
+  #tray .group-head, #trash-list .group-head { align-self: stretch; padding-inline: 4px; }
+  /* Grid: the desk as a scrolling grid of stubs instead of the free canvas */
+  #desk.grid { overflow-y: auto; cursor: default; background-image: none; }
+  #desk.grid #plane {
+    position: static; transform: none !important; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+    justify-content: center; align-items: start; gap: 18px; padding: 18px 18px 90px;
+  }
+  #desk.grid #plane .ticket { position: relative !important; left: auto !important; top: auto !important; z-index: auto !important; width: 100%; max-width: var(--ticket-width); justify-self: center; }
+  #desk.grid #plane { padding-inline: 12px; gap: 16px 14px; }
+  #desk.grid #plane .actions { opacity: 1; }
+  #desk.grid #zoom { position: sticky; inset-block-start: calc(100% - 60px); margin: 0 14px; width: max-content; }
+  #desk.grid .zoom-only { display: none; }
+  #desk:not(.grid) .grid-only { display: none; }
+  /* The ticket menu (right click) as a small window */
+  #menu { width: min(320px, calc(100vw - 32px)); padding: 0 0 8px; }
+  .menu-head { display: grid; gap: 2px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .menu-grip { display: none; }
+  #menu-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #menu-sub { font: 12px/1.4 var(--mono); color: var(--muted); }
+  #menu-items { display: grid; padding: 6px 0; }
+  #menu-items button, #menu-cancel { width: 100%; border: 0; border-radius: 0; text-align: start; padding: 0 16px; min-height: 38px; }
+  #menu-cancel { color: var(--muted); }
+}
+@media (max-width: 700px) {
+  .bar-select, .desktop-only { display: none !important; }
+  #trash-list .ticket { opacity: 1; }
+  .group-head { margin: 8px 4px -4px; font-size: 13px; }
+}
+#group-form { display: grid; gap: 10px; padding: 14px; }
+#group-form input { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui); }
+#group-form .row-actions { justify-content: end; }
+.settings-body label { display: flex; gap: 8px; align-items: center; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -517,6 +588,7 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
   <span class="brand">Ticket Desk</span>
   <span class="link" role="status" aria-live="polite"><span id="dot" title="Connecting"></span><span id="conn">CONNECTING</span></span>
   <span class="spacer"></span>
+  <label class="bar-select">Group by <select class="group-by" aria-label="Group tickets by"></select></label>
   <button id="new-btn" type="button" class="primary" aria-label="New ticket"><span class="glyph">+</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span> New ticket</span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"><svg class="ic ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5l5 5M22 9.5l-5 5"/></svg><span class="label"></span></button>
@@ -545,7 +617,8 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 <div id="main">
   <section id="tray-col" aria-labelledby="tray-label">
     <p class="col-label" id="tray-label">Tray</p>
-    <div id="tray"><p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p></div>
+    <div id="tray"></div>
+    <p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p>
   </section>
   <div id="tray-resize" role="separator" aria-orientation="vertical" aria-label="Resize the tray" title="Drag to resize · double-click to reset" tabindex="0"></div>
   <section id="desk" aria-label="Desk">
@@ -553,10 +626,12 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
     <div id="desk-empty">Your desk is clear. Drag a ticket here to keep it.</div>
     <div id="zoom" aria-label="Zoom">
       <span class="desk-label" id="desk-label">Desk</span>
-      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-      <button type="button" id="zoom-level" title="Reset zoom">100%</button>
-      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-      <button type="button" id="zoom-reset">Reset</button>
+      <button type="button" id="zoom-out" class="zoom-only" aria-label="Zoom out">−</button>
+      <button type="button" id="zoom-level" class="zoom-only" title="Reset zoom">100%</button>
+      <button type="button" id="zoom-in" class="zoom-only" aria-label="Zoom in">+</button>
+      <button type="button" id="zoom-reset" class="zoom-only">Reset</button>
+      <button type="button" id="tidy" class="zoom-only" title="Line the desk's tickets up in columns, one per group">Tidy</button>
+      <button type="button" id="layout-btn" title="Switch between the free canvas and a grid">Grid</button>
     </div>
   </section>
 </div>
@@ -570,7 +645,7 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 
 <section id="trash-panel" aria-label="Trash">
   <div class="panel-head"><h2>Trash</h2><button id="trash-close" type="button">Close</button></div>
-  <ul id="trash-list"></ul>
+  <div id="trash-list"></div>
   <p class="empty" id="trash-empty">The trash is empty.</p>
 </section>
 
@@ -586,6 +661,8 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
     <label>To agent<input id="new-to" list="new-senders" required autocomplete="off" placeholder="clinic-main"></label>
     <datalist id="new-senders"></datalist>
     <label>Title<input id="new-ticket-title" dir="auto" required autocomplete="off"></label>
+    <label>Group (optional)<input id="new-group" list="new-groups" dir="auto" autocomplete="off" maxlength="40"></label>
+    <datalist id="new-groups"></datalist>
     <label>Message (optional)<textarea id="new-text" dir="auto" placeholder="Enter sends, Shift+Enter is a new line. Paste or drop files to attach them."></textarea></label>
     <div class="pending-files" id="new-files"></div>
     <div class="row-actions"><span id="new-clip-slot"></span><span class="spacer"></span><button type="button" id="new-cancel">Cancel</button><button type="submit" class="primary" id="new-send">Send ticket</button></div>
@@ -602,12 +679,25 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
       <button type="button" data-sound="land">Landing on the desk</button>
       <button type="button" data-sound="crumple">Crumple</button>
       <button type="button" data-sound="drop">Into the bin</button>
+      <button type="button" data-sound="reply">A reply</button>
+      <button type="button" data-sound="send">Sent</button>
     </div>
+    <div class="settings-row"><label>Group by <select class="group-by" aria-label="Group tickets by"></select></label></div>
+    <div class="settings-row desktop-only"><label>Desk <select id="layout-select" aria-label="Desk layout"><option value="canvas">Free canvas</option><option value="grid">Grid</option></select></label></div>
     <div id="account" hidden>
       <p id="account-who"></p>
       <div class="settings-row"><button id="sign-out" type="button" class="danger">Sign out</button></div>
     </div>
   </div>
+</dialog>
+
+<dialog id="group-dialog" aria-labelledby="group-title">
+  <div class="panel-head"><h2 id="group-title">Group</h2><button id="group-close" type="button">Close</button></div>
+  <form id="group-form">
+    <label>Group name<input id="group-name" list="group-names" dir="auto" autocomplete="off" maxlength="40" placeholder="e.g. Offline copy"></label>
+    <datalist id="group-names"></datalist>
+    <div class="row-actions"><button type="button" id="group-clear">No group</button><span class="spacer"></span><button type="submit" class="primary">Save</button></div>
+  </form>
 </dialog>
 
 <dialog id="lightbox" aria-label="Attachment">
@@ -689,7 +779,10 @@ const SOUNDS = {
   land: { fill: fillLand, seconds: 0.18, level: 0.15 },
   crumple: { fill: fillCrumple, seconds: 0.56, level: 0.17 },
   drop: { fill: fillDrop, seconds: 0.24, level: 0.15 },
+  reply: { fill: fillReply, seconds: 0.62, level: 0.13 },
+  send: { fill: fillSend, seconds: 0.16, level: 0.1 },
 };
+const LINES_PER_SEC = 9;  // how fast the printer feeds lines: a ticket's sound lasts as long as its paper
 const MOTOR_HZ = 295;     // the whirr's pitch
 const STEPS_PER_SEC = 56; // how fast the motor's steps tick by
 const PAPER_FEED = 1.0;   // how much soft paper hiss under the whirr
@@ -718,7 +811,9 @@ function fillPrint(data, rate) {
   let a = 0, b = 0, soft = 0, phase = 0, stepAt = 0, wobble = 1;
   for (let i = 0; i < motorLen; i++) {
     const t = i / rate, left = (motorLen - i) / rate;
-    const spin = smooth(t / 0.06) * smooth(left / 0.09);
+    // Line by line, like the real head: the motor dips a little between lines
+    const linePhase = (t * LINES_PER_SEC) % 1;
+    const spin = smooth(t / 0.06) * smooth(left / 0.09) * (0.84 + 0.16 * Math.sin(Math.PI * linePhase));
     if (i - stepAt >= stepEvery) { stepAt = i; wobble = 1 + (Math.random() - 0.5) * 0.03; }
     const since = (i - stepAt) / rate;
     phase += 2 * Math.PI * MOTOR_HZ * (0.72 + 0.28 * spin) * wobble / rate;
@@ -803,6 +898,28 @@ function fillDrop(data, rate) {
     const sinceLid = t - 0.12;
     if (sinceLid > 0) sound += Math.sin(2 * Math.PI * 610 * sinceLid) * Math.exp(-sinceLid / 0.012) * 0.28 * Math.min(1, sinceLid / 0.001);
     data[i] = sound * Math.min(1, t / 0.0015) * smooth((n - i) / (rate * 0.03));
+  }
+}
+function fillReply(data, rate) {
+  // A soft two-note chime: someone answered
+  const n = data.length;
+  const note = (i, at, hz) => {
+    const t = i / rate - at;
+    if (t < 0) return 0;
+    const env = Math.min(1, t / 0.004) * Math.exp(-t / 0.16);
+    return env * (Math.sin(2 * Math.PI * hz * t) + 0.25 * Math.sin(2 * Math.PI * hz * 2 * t) + 0.08 * Math.sin(2 * Math.PI * hz * 3.01 * t));
+  };
+  for (let i = 0; i < n; i++) data[i] = (note(i, 0, 880) + 0.9 * note(i, 0.12, 1318.5)) * smooth((n - i) / (rate * 0.05));
+}
+function fillSend(data, rate) {
+  // A short paper swish: what you wrote went out
+  const n = data.length, lo = onePole(700, rate), hi = onePole(4200, rate);
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i++) {
+    const x = i / n, noise = Math.random() * 2 - 1;
+    a += (noise - a) * lo;
+    b += (noise - b) * hi;
+    data[i] = (b - a) * smooth(x / 0.25) * (1 - x) * (1 - x);
   }
 }
 async function audioReady() {
@@ -928,7 +1045,6 @@ function showTab(name) {
   document.body.dataset.tab = name;
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   store.set('td-tab', name);
-  if (name === 'trash') drawTrash();
 }
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]');
@@ -998,13 +1114,13 @@ function build(t) {
   const paper = mk('div', 'paper');
   // The phone list's short stub of this receipt: kind and time on top, number, sender and chat at the foot
   const stubTop = mk('div', 'stub-top');
-  stubTop.append(mk('span', 'stub-mark', t.kind === 'OWNER' ? 'TO AGENT' : t.kind), mk('span', 'stub-time', fmtShort(t.createdAt)));
+  stubTop.append(mk('span', 'stub-mark', t.kind === 'OWNER' ? 'TO AGENT' : t.kind), mk('span', 'status'), mk('span', 'stub-time', fmtShort(t.createdAt)));
   paper.append(stubTop);
   // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
   const head = mk('header', 'head');
   const mark = mk('div', 'mark');
   mark.append(mk('span', '', MARKS[t.kind]));
-  head.append(mk('div', 'head-no', number(t.id)), mascot(), mk('div', 'printed-name', 'CLAUDE'), mk('div', 'stamp', fmtStamp(t.createdAt)), mk('div', 'rule', PRINTER_RULE), mark);
+  head.append(mk('span', 'status head-status'), mk('div', 'head-no', number(t.id)), mascot(), mk('div', 'printed-name', 'CLAUDE'), mk('div', 'stamp', fmtStamp(t.createdAt)), mk('div', 'rule', PRINTER_RULE), mark);
   paper.append(head, autoDir(mk('h2', 'title', t.title)));
   if (t.lines.length) {
     const body = mk('div', 'body');
@@ -1016,7 +1132,7 @@ function build(t) {
   paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? (t.kind === 'OWNER' ? '  to: ' : '  from: ') + t.from : ''))));
   paper.append(mk('div', 'thread'));
   const stubMeta = mk('div', 'stub-meta');
-  stubMeta.append(autoDir(mk('span', '', number(t.id) + (t.from ? (t.kind === 'OWNER' ? ' → ' : ' · ') + t.from : ''))), mk('span', 'stub-chat'));
+  stubMeta.append(autoDir(mk('span', 'stub-who', number(t.id) + (t.from ? (t.kind === 'OWNER' ? ' → ' : ' · ') + t.from : ''))), mk('span', 'stub-chat'));
   paper.append(stubMeta);
 
   const form = mk('form', 'composer');
@@ -1047,6 +1163,7 @@ function build(t) {
     try {
       const files = await uploadFiles(att.files);
       apply(await send('POST', `/api/tickets/${t.id}/comments`, { text, files }));
+      play('send');
       area.value = '';
       att.clear();
       if (isPhone()) { fitArea(area); form.scrollIntoView({ block: 'nearest' }); } // the chat goes on: the box stays, the keyboard too
@@ -1056,14 +1173,9 @@ function build(t) {
   form.append(att.list, att.clip, att.input, area, sendBtn);
   paper.append(form);
 
-  const actions = mk('div', 'actions');
-  const keep = button('Keep on desk', () => keepOnDesk(t.id));
-  keep.classList.add('keep');
-  const foldBtn = button('Open', () => setUnfolded(t.id, el.classList.contains('stub')));
-  foldBtn.classList.add('fold');
-  actions.append(foldBtn, keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
+  el.append(mk('div', 'swipe-hint'), paper, mk('div', 'actions'));
+  drawActions(el, t);
   drawFold(el, t.id);
-  el.append(mk('div', 'swipe-hint'), paper, actions);
   el.addEventListener('pointerdown', e => {
     if (!isPhone()) markRead(t.id);
     beginDrag(e, el);
@@ -1071,6 +1183,12 @@ function build(t) {
     beginLongPress(e, el, () => ticketMenu(t.id));
   });
   el.addEventListener('focusin', () => { if (!isPhone()) markRead(t.id); });
+  // Desktop: a right click gives the same menu as the phone's long press
+  el.addEventListener('contextmenu', e => {
+    if (isPhone() || e.target.closest('a, textarea, input, pre') || getSelection().toString()) return;
+    e.preventDefault();
+    ticketMenu(t.id);
+  });
   // Files dropped on a ticket go into its text box
   el.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('drop-hover'); });
   el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-hover'); });
@@ -1091,6 +1209,179 @@ function build(t) {
   els.set(t.id, el);
   return el;
 }
+// The buttons under a ticket, by where it is (drawn again only when it moves)
+function drawActions(el, t) {
+  if (el.dataset.state === t.state) return;
+  el.dataset.state = t.state;
+  const fold = button('Open', () => setUnfolded(t.id, el.classList.contains('stub')));
+  fold.classList.add('fold');
+  const list = [fold];
+  if (t.state === 'trash') {
+    const forGood = button('Delete for good', () => {
+      if (forGood.dataset.sure) { deleteForGood(t.id); return; }
+      forGood.dataset.sure = '1';
+      forGood.textContent = 'Really delete?';
+      setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
+    }, 'danger');
+    list.push(button('Restore', () => restore(t.id)), forGood);
+  } else {
+    if (t.state === 'tray') { const keep = button('Keep on desk', () => keepOnDesk(t.id)); keep.classList.add('keep'); list.push(keep); }
+    list.push(button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
+  }
+  el.querySelector('.actions').replaceChildren(...list);
+  drawFold(el, t.id);
+}
+function deleteForGood(id) {
+  send('DELETE', `/api/tickets/${id}`).then(() => forget(id), () => {});
+}
+
+// ── Status: where a ticket stands, worked out from its chat (and who is working on it) ──
+const STATUSES = {
+  working: 'Agent working', waiting: 'Waiting for agent', reply: 'New reply', new: 'New',
+  needs: 'Needs your answer', answered: 'Answered', seen: 'Seen by agent', read: 'Read', trashed: 'In the trash',
+};
+const STATUS_ORDER = Object.keys(STATUSES);
+function workingOn(t) { return null; } // who is working on it: filled in by the online board
+function status(t) {
+  if (t.state === 'trash') return 'trashed';
+  if (workingOn(t)) return 'working';
+  const people = t.comments.filter(c => c.author === 'owner'), last = t.comments[t.comments.length - 1];
+  if (people.some(c => !c.handled)) return 'waiting';
+  if (isUnread(t)) return last && last.author === 'agent' ? 'reply' : 'new';
+  if (!people.length && (t.kind === 'ASK' || t.kind === 'URGENT')) return 'needs';
+  if (last && last.author === 'agent') return 'answered';
+  if (last) return 'seen';
+  return 'read';
+}
+function drawStatus(el, t) {
+  const st = status(t), who = workingOn(t);
+  for (const chip of el.querySelectorAll('.status')) {
+    chip.dataset.st = st;
+    chip.textContent = st === 'working' && who ? `${who} working` : STATUSES[st];
+  }
+  el.dataset.status = st;
+}
+
+// ── Grouping and order in the lists ──────────────────────────────────
+const GROUP_BY = { none: 'Nothing', group: 'Group', from: 'Agent', kind: 'Kind', status: 'Status' };
+const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'DONE', 'FYI'];
+const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Asks', OWNER: 'Sent to agents', DONE: 'Done', FYI: 'For your information' };
+let groupBy = GROUP_BY[store.get('td-group-by')] ? store.get('td-group-by') : 'none';
+function groupOf(t) {
+  // [sort key, heading]
+  switch (groupBy) {
+    case 'group': return t.group ? ['0' + t.group.toLowerCase(), t.group] : ['1', 'No group'];
+    case 'from': return t.from ? ['0' + t.from.toLowerCase(), t.from] : ['1', 'No agent'];
+    case 'kind': return [String(KIND_ORDER.indexOf(t.kind)), KIND_NAMES[t.kind] || t.kind];
+    case 'status': { const st = status(t); return [String(STATUS_ORDER.indexOf(st)).padStart(2, '0'), STATUSES[st]]; }
+    default: return ['', ''];
+  }
+}
+function orderIn(t) {
+  // Tray: newest first. Desk: last moved first. Trash: last thrown first.
+  if (t.state === 'tray') return -t.id;
+  if (t.state === 'desk') return -t.z;
+  return -(Date.parse(t.trashedAt || 0) || 0) - t.id / 1e6;
+}
+const heads = new WeakMap(); // a list's group headings, kept between arrangements
+function arrange(container) {
+  const kids = [...container.children].filter(c => c.classList.contains('ticket'));
+  const list = kids.map(el => [el, tickets.get(Number(el.dataset.id))]).filter(([, t]) => t);
+  const canvas = container === plane && !isPhone() && layout === 'canvas';
+  const grouped = groupBy !== 'none' && !canvas;
+  const keyed = list.map(([el, t]) => ({ el, t, g: grouped ? groupOf(t) : ['', ''], o: orderIn(t) }));
+  keyed.sort((a, b) => a.g[0].localeCompare(b.g[0]) || a.o - b.o);
+  if (!heads.has(container)) heads.set(container, new Map());
+  const known = heads.get(container), want = [], used = new Set();
+  let last = null;
+  for (const k of keyed) {
+    if (grouped && k.g[0] !== last) {
+      last = k.g[0];
+      let h = known.get(k.g[1]);
+      if (!h) { h = mk('h3', 'group-head'); known.set(k.g[1], h); }
+      const n = keyed.filter(x => x.g[0] === k.g[0]).length;
+      h.replaceChildren(autoDir(mk('span', '', k.g[1])), mk('span', 'count', String(n)));
+      used.add(k.g[1]);
+      want.push(h);
+    }
+    want.push(k.el);
+  }
+  for (const [name, h] of known) if (!used.has(name)) { h.remove(); known.delete(name); }
+  // Move only what is out of place, so a ticket being written in keeps its focus
+  want.forEach((node, i) => { if (container.children[i] !== node) container.insertBefore(node, container.children[i] || null); });
+}
+function arrangeAll() { arrange(tray); arrange(plane); arrange($('#trash-list')); }
+function setGroupBy(value) {
+  groupBy = GROUP_BY[value] ? value : 'none';
+  store.set('td-group-by', groupBy);
+  for (const s of document.querySelectorAll('.group-by')) s.value = groupBy;
+  arrangeAll();
+}
+for (const s of document.querySelectorAll('.group-by')) {
+  s.replaceChildren(...Object.entries(GROUP_BY).map(([v, label]) => { const o = mk('option', '', label); o.value = v; return o; }));
+  s.value = groupBy;
+  s.addEventListener('change', () => setGroupBy(s.value));
+}
+
+// ── Desk layout (desktop): the free canvas, or a grid ────────────────
+let layout = store.get('td-layout') === 'grid' ? 'grid' : 'canvas';
+function setLayout(value) {
+  layout = value === 'grid' ? 'grid' : 'canvas';
+  store.set('td-layout', layout);
+  desk.classList.toggle('grid', layout === 'grid');
+  $('#layout-btn').textContent = layout === 'grid' ? 'Canvas' : 'Grid';
+  $('#layout-btn').title = layout === 'grid' ? 'Back to the free canvas' : 'Lay the desk out as a grid';
+  $('#layout-select').value = layout;
+  arrangeAll();
+}
+$('#layout-btn').addEventListener('click', () => setLayout(layout === 'grid' ? 'canvas' : 'grid'));
+$('#layout-select').addEventListener('change', e => setLayout(e.target.value));
+// Tidy (canvas): the desk's tickets in columns, one per group (three to a column when not grouped)
+$('#tidy').addEventListener('click', () => {
+  const onDesk = [...tickets.values()].filter(t => t.state === 'desk')
+    .map(t => ({ t, g: groupBy === 'none' ? ['', ''] : groupOf(t) }))
+    .sort((a, b) => a.g[0].localeCompare(b.g[0]) || orderIn(a.t) - orderIn(b.t));
+  const cols = new Map();
+  onDesk.forEach(({ t, g }, i) => {
+    const key = groupBy === 'none' ? String(Math.floor(i / 3)) : g[0];
+    if (!cols.has(key)) cols.set(key, []);
+    cols.get(key).push(t);
+  });
+  const w = (els.get(onDesk[0]?.t.id)?.offsetWidth || 400) + 28;
+  [...cols.values()].forEach((col, i) => {
+    let y = 32;
+    for (const t of col) {
+      move(t, { x: 32 + i * w, y });
+      y += (els.get(t.id)?.offsetHeight || 240) + 24;
+    }
+  });
+  Object.assign(view, { x: 0, y: 0 });
+  drawView();
+});
+
+// ── A ticket's group ─────────────────────────────────────────────────
+let groupFor = null;
+function editGroup(id) {
+  const t = tickets.get(id);
+  if (!t) return;
+  groupFor = id;
+  const names = [...new Set([...tickets.values()].map(v => v.group).filter(Boolean))].sort();
+  $('#group-names').replaceChildren(...names.map(n => { const o = mk('option'); o.value = n; return o; }));
+  $('#group-name').value = t.group || '';
+  $('#group-title').textContent = `Group of ${number(id)}`;
+  $('#group-dialog').showModal();
+  $('#group-name').focus();
+}
+function saveGroup(name) {
+  const t = tickets.get(groupFor);
+  $('#group-dialog').close();
+  if (!t || (t.group || '') === name) return;
+  move(t, { group: name });
+}
+$('#group-form').addEventListener('submit', e => { e.preventDefault(); saveGroup($('#group-name').value.trim()); });
+$('#group-clear').addEventListener('click', () => saveGroup(''));
+$('#group-close').addEventListener('click', () => $('#group-dialog').close());
+
 // ── Attachments ──────────────────────────────────────────────────────
 const MAX_FILE = 20 * 1024 * 1024, MAX_FILES = 10;
 const CLIP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.4 19a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-7.9 7.9a1.7 1.7 0 0 1-2.4-2.4L15 6.8"/></svg>';
@@ -1268,8 +1559,9 @@ function markRead(id) {
   readSeen[id] = agentReplies(t);
   saveRead();
   const el = els.get(id);
-  if (el) el.classList.remove('unread');
+  if (el) drawStub(el, t);
   drawCounts();
+  if (groupBy === 'status') arrangeAll();
 }
 // People (data/people.json on the server): names and avatars for who wrote a comment or opened a ticket
 let people = new Map(), myId = null;
@@ -1325,6 +1617,11 @@ function drawStub(el, t) {
   else if (!last.handled) chat.textContent = `${n} · waiting`;
   else chat.textContent = `${n} ${n === 1 ? 'comment' : 'comments'}`;
   el.classList.toggle('unread', isUnread(t));
+  drawStatus(el, t);
+  // Its group, as a tag by the time
+  let tag = el.querySelector('.group-tag');
+  if (t.group && !tag) { tag = mk('span', 'tag group-tag'); el.querySelector('.stub-time').before(tag); }
+  if (tag) { tag.hidden = !t.group; tag.textContent = t.group || ''; tag.title = t.group ? `Group: ${t.group}` : ''; autoDir(tag); }
 }
 function drawThread(el, t) {
   drawStub(el, t);
@@ -1382,31 +1679,18 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('.ticket')
 function place(t) {
   if (drag && drag.id === t.id) return;
   let el = els.get(t.id);
-  if (t.state === 'trash') {
-    if (el) { el.remove(); els.delete(t.id); }
-    return;
-  }
   if (!el) el = build(t);
   el.classList.remove('lifted');
   el.style.position = el.style.transform = el.style.transformOrigin = '';
-  el.querySelector('.keep').hidden = t.state !== 'tray';
-  if (t.state === 'tray') {
-    el.style.left = el.style.top = el.style.zIndex = el.style.order = '';
-    if (el.parentElement !== tray || trayOrderWrong(el, t.id)) {
-      const next = [...tray.querySelectorAll('.ticket')].find(c => Number(c.dataset.id) < t.id);
-      tray.insertBefore(el, next || null);
-    }
-  } else {
-    if (el.parentElement !== plane) plane.append(el);
+  drawActions(el, t);
+  // The lists' order (and group headings) come from arrange(); here only which list, and the desk's spot
+  const list = t.state === 'tray' ? tray : t.state === 'desk' ? plane : $('#trash-list');
+  if (el.parentElement !== list) list.append(el);
+  if (t.state === 'desk') {
     el.style.left = Math.max(0, t.x) + 'px';
     el.style.top = Math.max(0, t.y) + 'px';
     el.style.zIndex = t.z;
-    el.style.order = -t.z; // the phone's list: last moved first
-  }
-}
-function trayOrderWrong(el, id) {
-  const prev = el.previousElementSibling, next = el.nextElementSibling;
-  return (prev && prev.dataset.id && Number(prev.dataset.id) < id) || (next && Number(next.dataset.id) > id);
+  } else el.style.left = el.style.top = el.style.zIndex = '';
 }
 function drawCounts() {
   const all = [...tickets.values()];
@@ -1437,7 +1721,7 @@ function drawCounts() {
   $('#bin-label').textContent = inTrash ? `Trash ${inTrash}` : 'Trash';
   $('#tray-empty').hidden = inTray > 0;
   $('#desk-empty').hidden = all.some(t => t.state === 'desk');
-  if ($('#trash-panel').classList.contains('open') || document.body.dataset.tab === 'trash') drawTrash();
+  $('#trash-empty').hidden = inTrash > 0;
 }
 
 // ── Taking in what the server says ───────────────────────────────────
@@ -1452,6 +1736,7 @@ function apply(t) {
   place(t);
   const el = els.get(t.id);
   if (el) drawThread(el, t);
+  arrangeAll();
   drawCounts();
 }
 function announce(old, t) {
@@ -1459,15 +1744,21 @@ function announce(old, t) {
     notify(`${t.kind}: ${t.title}`, t.lines.slice(0, 3).join('\n'), 'ticket-' + t.id);
     return;
   }
-  const newReplies = t.comments.slice(old.comments.length).filter(c => c.author === 'agent');
+  // An agent's reply, or a teammate's comment: a chime, a notice and a flash (your own comments make no noise here)
+  const newReplies = t.comments.slice(old.comments.length).filter(c => c.author === 'agent' || (c.person && c.person !== myId));
   if (newReplies.length) {
     const last = newReplies[newReplies.length - 1];
-    notify(`Reply on ${number(t.id)}: ${t.title}`, last.text, `reply-${last.id}`);
+    const who = last.author === 'agent' ? 'Reply' : `${(last.name || 'Comment').split(' ')[0]}`;
+    notify(`${who} on ${number(t.id)}: ${t.title}`, last.text, `reply-${last.id}`);
+    play('reply');
     const el = els.get(t.id);
     if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   }
 }
-const printSeconds = t => Math.min(1.5, 1.0 + 0.06 * t.lines.length);
+// As long as the real printer takes: its header, then every printed line (42 signs a line), then the feed and tear
+const PRINT_COLUMNS = 42, HEADER_LINES = 9, FEED_LINES = 3;
+const wrapped = text => String(text).split('\n').reduce((n, line) => n + Math.max(1, Math.ceil([...line].length / PRINT_COLUMNS)), 0);
+const printSeconds = t => Math.min(12, (HEADER_LINES + wrapped(t.title) + (t.lines.length ? 1 + wrapped(t.lines.join('\n')) : 0) + FEED_LINES) / LINES_PER_SEC + TEAR_SECONDS);
 let seenId = Number(store.get('td-seen')) || 0;
 const firstVisit = store.get('td-seen') === null; // a first visit hasn't missed anything
 function markSeen(id) {
@@ -1478,11 +1769,18 @@ function queuePrint(t) {
   markSeen(t.id);
   printedLog.push(t.id);
   place(t);
+  arrangeAll();
   const el = els.get(t.id);
   if (el && t.state === 'tray') {
-    play('print', { seconds: printSeconds(t) }); // straight to the audio clock
+    const seconds = printSeconds(t);
+    // Prints queue up on the audio clock; the paper comes out while its sound plays
+    const wait = audio && audio.state === 'running' && soundOn ? Math.max(0, nextPrintAt - audio.currentTime) : 0;
+    play('print', { seconds }); // straight to the audio clock
     if (!isPhone()) $('#tray-col').scrollTop = 0;
-    if (!calm) el.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    if (!calm) {
+      el.animate([{ clipPath: 'inset(0 0 100% 0)', transform: 'translateY(-10px)' }, { clipPath: 'inset(0 0 0 0)', transform: 'none' }],
+        { duration: (seconds - TEAR_SECONDS) * 1000, delay: wait * 1000, easing: 'linear', fill: 'backwards' });
+    }
   }
   drawCounts();
 }
@@ -1598,7 +1896,7 @@ $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.2));
 $('#zoom-level').addEventListener('click', resetView);
 $('#zoom-reset').addEventListener('click', resetView);
 desk.addEventListener('wheel', e => {
-  if (isPhone()) return;
+  if (isPhone() || layout === 'grid') return; // a grid scrolls like a page
   e.preventDefault();
   // A trackpad pinch arrives as ctrl + wheel.
   if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.1 : 0.0025)), e.clientX, e.clientY);
@@ -1610,10 +1908,10 @@ let pan = null, pinch = null;
 // the left button and a finger pan only from empty desk.
 const middle = e => e.pointerType === 'mouse' && e.button === 1;
 let pannedAt = 0;
-desk.addEventListener('mousedown', e => { if (e.button === 1 && !isPhone()) e.preventDefault(); }); // no autoscroll, no paste
+desk.addEventListener('mousedown', e => { if (e.button === 1 && !isPhone() && layout === 'canvas') e.preventDefault(); }); // no autoscroll, no paste
 desk.addEventListener('auxclick', e => { if (e.button === 1 && Date.now() - pannedAt < 300) e.preventDefault(); }); // a pan isn't a click on a link
 desk.addEventListener('pointerdown', e => {
-  if (isPhone() || e.target.closest('#zoom') || (e.target.closest('.ticket') && !middle(e))) return;
+  if (isPhone() || layout === 'grid' || e.target.closest('#zoom') || (e.target.closest('.ticket') && !middle(e))) return;
   if (middle(e)) e.preventDefault();
   desk.setPointerCapture(e.pointerId);
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1679,7 +1977,7 @@ function beginDrag(e, el) {
     const t = tickets.get(id);
     if (!moved) {
       if (ev.type === 'pointerup') {
-        if (t.state === 'desk') move(t, { front: true });
+        if (t.state === 'desk' && layout === 'canvas') move(t, { front: true }); // a grid keeps its order
         // A folded ticket opens; a click on an open ticket's head folds it; elsewhere on it, write to the agent
         if (el.classList.contains('stub')) setUnfolded(id, true);
         else if (ev.target.closest?.('.head')) setUnfolded(id, false);
@@ -1693,8 +1991,11 @@ function beginDrag(e, el) {
     if (ev.type === 'pointercancel') { place(t); return; }
     const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     const board = desk.getBoundingClientRect();
-    if (dropped) {
-      toTrash(id);
+    const panel = $('#trash-panel');
+    if (panel.classList.contains('open') && inside(panel.getBoundingClientRect(), ev.clientX, ev.clientY)) {
+      if (t.state === 'trash') place(t); else toTrash(id);
+    } else if (dropped) {
+      if (t.state === 'trash') place(t); else toTrash(id);
     } else if (inside(board, ev.clientX, ev.clientY)) {
       // The screen spot of the ticket's corner, turned into desk coordinates.
       const x = (ev.clientX - off.x - board.left - view.x) / view.scale;
@@ -1773,36 +2074,14 @@ function beginSwipe(e, el) {
 }
 
 // ── Trash ────────────────────────────────────────────────────────────
-function drawTrash() {
-  const list = [...tickets.values()].filter(t => t.state === 'trash')
-    .sort((a, b) => (b.trashedAt || '').localeCompare(a.trashedAt || '') || b.id - a.id);
-  $('#trash-empty').hidden = list.length > 0;
-  $('#trash-list').replaceChildren(...list.map(t => {
-    const li = mk('li');
-    li.dataset.id = t.id;
-    li.addEventListener('pointerdown', e => beginLongPress(e, li, () => trashMenu(t.id)));
-    const actions = mk('div', 'row-actions');
-    const forGood = button('Delete for good', () => {
-      if (forGood.dataset.sure) {
-        send('DELETE', `/api/tickets/${t.id}`).then(() => forget(t.id), () => {});
-      } else {
-        forGood.dataset.sure = '1';
-        forGood.textContent = 'Really delete?';
-        setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
-      }
-    }, 'danger');
-    actions.append(button('Restore', () => restore(t.id)), forGood);
-    li.append(autoDir(mk('div', 'row-title', t.title)), mk('div', 'row-meta', `${MARKS[t.kind]}  ${number(t.id)}  ${fmtStamp(t.createdAt)}`), actions);
-    return li;
-  }));
-}
 function forget(id) {
   tickets.delete(id);
   const el = els.get(id);
   if (el) { el.remove(); els.delete(id); }
+  arrangeAll();
   drawCounts();
 }
-bin.addEventListener('click', () => { drawTrash(); $('#trash-panel').classList.add('open'); });
+bin.addEventListener('click', () => $('#trash-panel').classList.add('open'));
 $('#trash-close').addEventListener('click', () => $('#trash-panel').classList.remove('open'));
 addEventListener('keydown', e => { if (e.key === 'Escape') $('#trash-panel').classList.remove('open'); });
 
@@ -1956,7 +2235,7 @@ function beginLongPress(e, target, open) {
   addEventListener('pointercancel', stop, true);
   addEventListener('scroll', stop, true);
 }
-document.addEventListener('contextmenu', e => { if (isPhone() && e.target.closest('.ticket, #trash-list li') && !e.target.closest('textarea, a')) e.preventDefault(); });
+document.addEventListener('contextmenu', e => { if (isPhone() && e.target.closest('.ticket') && !e.target.closest('textarea, a')) e.preventDefault(); });
 function openMenu(title, sub, items) {
   $('#menu-title').textContent = title;
   $('#menu-sub').textContent = sub;
@@ -1975,10 +2254,13 @@ function openMenu(title, sub, items) {
 function ticketMenu(id) {
   const t = tickets.get(id);
   if (!t) return;
+  if (t.state === 'trash') { trashMenu(id); return; }
   const items = [];
+  if (!isPhone()) items.push({ label: unfolded.has(id) ? 'Fold' : 'Open', run: () => setUnfolded(id, !unfolded.has(id)) });
   if (t.state === 'tray') items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
   if (t.state === 'desk') items.push({ label: 'Back to tray', run: () => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
   if (t.comments.length) items.push({ label: folded.has(id) ? `Show chat (${t.comments.length})` : 'Hide chat', run: () => setFolded(id, !folded.has(id)) });
+  items.push({ label: t.group ? `Group: ${t.group}…` : 'Put in a group…', run: () => editGroup(id) });
   items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}${t.from ? '  ·  ' + t.from : ''}`, items);
 }
@@ -1987,7 +2269,7 @@ function trashMenu(id) {
   if (!t) return;
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}`, [
     { label: 'Restore', run: () => restore(id) },
-    { label: 'Delete for good', confirm: 'Really delete? Tap again', danger: true, run: () => send('DELETE', `/api/tickets/${id}`).then(() => forget(id), () => {}) },
+    { label: 'Delete for good', confirm: `Really delete? ${tapWord()} again`, danger: true, run: () => deleteForGood(id) },
   ]);
 }
 $('#menu-cancel').addEventListener('click', () => $('#menu').close());
@@ -1998,6 +2280,8 @@ async function openNewTicket() {
   const names = await api('GET', '/api/senders').catch(() => []);
   $('#new-senders').replaceChildren(...names.map(n => { const o = mk('option'); o.value = n; return o; }));
   if (!$('#new-to').value) $('#new-to').value = store.get('td-last-to') || names[0] || '';
+  const groups = [...new Set([...tickets.values()].map(v => v.group).filter(Boolean))].sort();
+  $('#new-groups').replaceChildren(...groups.map(n => { const o = mk('option'); o.value = n; return o; }));
   $('#new-ticket').showModal();
   ($('#new-to').value ? $('#new-ticket-title') : $('#new-to')).focus();
 }
@@ -2027,14 +2311,15 @@ $('#new-form').addEventListener('submit', async e => {
   $('#new-send').disabled = true;
   try {
     const files = await uploadFiles(newAtt.files);
-    const t = await send('POST', '/api/tickets/open', { to, title, text, files, ...freeSpot() });
+    const t = await send('POST', '/api/tickets/open', { to, title, text, files, group: $('#new-group').value.trim() });
     newAtt.clear();
     store.set('td-last-to', to);
-    apply(t);
+    // It prints on the tray like any new ticket (unless the live update already printed it)
+    if (tickets.has(t.id)) apply(t); else queuePrint(t);
     markSeen(t.id);
     $('#new-ticket-title').value = $('#new-text').value = '';
     closeNewTicket();
-    if (isPhone()) showTab('desk');
+    if (isPhone()) showTab('tray');
     toast(`Ticket ${number(t.id)} sent to ${to}`);
   } catch {} finally { $('#new-send').disabled = false; }
 });
@@ -2080,6 +2365,7 @@ function setTrayWidth(px) {
 const POLL_MS = 10000;          // the safety net under the socket
 const SILENT_LIMIT_MS = 25000;  // the server pings every 10 s; this long without a word means dead
 const MAX_ANIMATED_CATCH_UP = 3;
+const mine = t => t.kind === 'OWNER' && (!t.openedBy?.person || t.openedBy.person === myId);
 function reconcile(list, missed) {
   // Brings this page in line with the whole desk. `missed` is the server's answer to
   // "what came after the last ticket I saw"; once loaded, anything unknown is new.
@@ -2090,7 +2376,7 @@ function reconcile(list, missed) {
   const toPrint = new Set(fresh.slice(-MAX_ANIMATED_CATCH_UP).map(t => t.id));
   for (const t of list) {
     const old = tickets.get(t.id);
-    if (toPrint.has(t.id) && t.kind !== 'OWNER') { announce(null, t); queuePrint(t); }
+    if (toPrint.has(t.id)) { if (!mine(t)) announce(null, t); queuePrint(t); }
     else if (!old || JSON.stringify(old) !== JSON.stringify(t)) apply(t);
     markSeen(t.id);
   }
@@ -2135,8 +2421,7 @@ function connect() {
     if (!hasLoaded) return; // the sync is about to bring it
     if (m.type === 'delete') { forget(m.id); return; }
     const old = tickets.get(m.ticket.id);
-    if (m.type === 'new' && !old && m.ticket.kind === 'OWNER') { apply(m.ticket); markSeen(m.ticket.id); return; } // your own: no print, no notice
-    if (m.type === 'new' && !old) { announce(null, m.ticket); queuePrint(m.ticket); return; }
+    if (m.type === 'new' && !old) { if (!mine(m.ticket)) announce(null, m.ticket); queuePrint(m.ticket); return; } // your own: printed, no notice
     if (old) announce(old, m.ticket);
     apply(m.ticket);
   };
@@ -2165,6 +2450,7 @@ if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
     location.href = `https://${ACCESS_TEAM}.cloudflareaccess.com/cdn-cgi/access/logout`;
   });
 }
+setLayout(layout);
 loadPeople();
 connect();
 setInterval(() => {

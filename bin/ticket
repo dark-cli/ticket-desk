@@ -22,7 +22,8 @@ KINDS = ("URGENT", "ASK", "DONE", "FYI")
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 USAGE = """usage:
-  ticket print KIND "Title" ["Line" ...] [--from NAME]   KIND: URGENT, ASK, DONE or FYI; prints the id
+  ticket print KIND "Title" ["Line" ...] [--from NAME] [--group NAME]
+                                                         KIND: URGENT, ASK, DONE or FYI; prints the id
   ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
   ticket reply ID "text" [--attach FILE ...]            answer on the ticket (with files, e.g. a screenshot);
                                                          marks its comments handled
@@ -243,13 +244,15 @@ def show_ticket(ticket):
 
 def cmd_print(args):
     sender = take_option(args, "--from")
+    group = take_option(args, "--group")
     args = only_positional(args)
     if len(args) < 2:
         fail(f"print needs a KIND and a title\n{USAGE}", 2)
     kind = args[0].upper()
     if kind not in KINDS:
         fail(f"KIND must be one of {', '.join(KINDS)}, not {args[0]!r}", 2)
-    ticket = call("POST", "/api/tickets", {"kind": kind, "title": args[1], "lines": args[2:], "from": sender or ""})
+    ticket = call("POST", "/api/tickets", {"kind": kind, "title": args[1], "lines": args[2:], "from": sender or "",
+                                         "group": group or ""})
     print(ticket["id"])
 
 

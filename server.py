@@ -94,6 +94,16 @@ def clean_text(value, what, empty_ok=False):
     return value.strip()
 
 
+def clean_group(value):
+    """A ticket's group: a short name, or none (null or empty)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise BadRequest("group must be text")
+    value = " ".join(value.split())[:40]
+    return value or None
+
+
 def file_ids(body):
     """The uploads a comment, reply or new ticket takes: a list of ids from POST /api/uploads."""
     ids = body.get("files") or []
@@ -140,7 +150,7 @@ class Desk:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
         # Who wrote it (a people.json id): added later, so older rows have none (they were all the owner's)
-        for table, column in (("comments", "person"), ("tickets", "opened_by")):
+        for table, column in (("comments", "person"), ("tickets", "opened_by"), ("tickets", "grp")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
@@ -224,6 +234,7 @@ class Desk:
             "id": row["id"], "kind": row["kind"], "title": row["title"], "lines": json.loads(row["lines"]),
             "from": row["sender"], "createdAt": row["created_at"], "state": row["state"],
             "x": row["x"], "y": row["y"], "z": row["z"], "trashedAt": row["trashed_at"],
+            "group": row["grp"] or "",
             "comments": self._comments(row["id"]),
             **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" else {}),
         }
@@ -249,31 +260,29 @@ class Desk:
         sender = body.get("from") or ""
         if not isinstance(sender, str):
             raise BadRequest("from must be text")
+        group = clean_group(body.get("group"))
         with self.db:
             cur = self.db.execute(
-                "INSERT INTO tickets (kind, title, lines, sender, created_at) VALUES (?,?,?,?,?)",
-                (kind, title, json.dumps(split, ensure_ascii=False), sender.strip(), now()),
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, grp) VALUES (?,?,?,?,?,?)",
+                (kind, title, json.dumps(split, ensure_ascii=False), sender.strip(), now(), group),
             )
         return self.get(cur.lastrowid)
 
     def open(self, body, person=None):
-        """A ticket the owner opens for an agent: on his desk at once, his message its first comment."""
+        """A ticket a person opens for an agent: it starts on the tray like any new ticket (the owner, #72),
+        the message its first comment."""
         to = clean_text(body.get("to"), "to")
         title = clean_text(body.get("title"), "title")
         uploads = self._check_uploads(file_ids(body))
         # The message is optional (the owner, 2026-11-11): a title alone is a request. The first comment is still
         # written, empty if need be, because it is what reaches the agent's inbox.
         text = clean_text(body.get("text"), "message", empty_ok=True)
-        x, y = body.get("x"), body.get("y")
-        for value in (x, y):
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
-                raise BadRequest("x and y must be numbers")
+        group = clean_group(body.get("group"))
         with self.db:
-            z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
             cur = self.db.execute(
-                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, x, y, z, opened_by)"
-                " VALUES ('OWNER',?,'[]',?,?,'desk',?,?,?,?)",
-                (title, to, now(), x, y, z, person),
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, opened_by, grp)"
+                " VALUES ('OWNER',?,'[]',?,?,'tray',?,?)",
+                (title, to, now(), person, group),
             )
             note = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
@@ -305,6 +314,7 @@ class Desk:
         z = ticket["z"]
         if body.get("front"):
             z = self.db.execute("SELECT COALESCE(MAX(z), 0) + 1 FROM tickets").fetchone()[0]
+        group = clean_group(body["group"]) if "group" in body else ticket["group"] or None
         trashed = ticket["trashedAt"]
         if state == "trash" and ticket["state"] != "trash":
             trashed = now()
@@ -312,8 +322,8 @@ class Desk:
             trashed = None
         with self.db:
             self.db.execute(
-                "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=? WHERE id=?",
-                (state, x, y, z, trashed, ticket_id),
+                "UPDATE tickets SET state=?, x=?, y=?, z=?, trashed_at=?, grp=? WHERE id=?",
+                (state, x, y, z, trashed, group, ticket_id),
             )
         return self.get(ticket_id)
 

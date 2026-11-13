@@ -21,7 +21,7 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
 
 ## CLI: `bin/ticket`
 
-    ticket print KIND "Title" "Line" "Line"... [--from NAME]   # KIND: URGENT, ASK, DONE, FYI; prints the id
+    ticket print KIND "Title" "Line" "Line"... [--from NAME] [--group NAME]   # KIND: URGENT, ASK, DONE, FYI; prints the id
     ticket inbox [--from NAME]                                 # the owner's unhandled comments, with their tickets
     ticket inbox --wait [--from NAME]                          # block until a comment arrives, print it, exit
     ticket reply ID "text"                                     # answer on the ticket, marks its comments handled
@@ -31,7 +31,9 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
 
 ## The page
 
-Desktop: new tickets wait in the Tray column. Drag one onto the desk (anywhere; positions are kept in desk coordinates), back to the tray, or onto Trash. Zoom with ctrl + wheel, a trackpad pinch or the − / + / Reset buttons; pan with the wheel or by dragging empty desk. Click a ticket to bring it forward and comment (Ctrl+Enter sends). Every action also has a button.
+Desktop: every new ticket (an agent's or one you open) prints into the Tray column, with a printer sound as long as its paper. Tickets are folded stubs, like the phone's: click one to open it, click its head or Fold to fold it; right click for its menu. Drag one onto the desk, back to the tray, or onto Trash. The desk is a free canvas (zoom with ctrl + wheel, a pinch or − / + / Reset; pan with the wheel, by dragging empty desk, or with the middle button from anywhere; Tidy lines the tickets up in columns) or a Grid (the button in the desk's corner, or Settings). Every action also has a button.
+
+Each ticket shows its kind in colour (a stripe and its stamp: URGENT red, ASK amber, DONE green, FYI grey, sent to an agent purple) and a status chip worked out from its chat: New, New reply, Waiting for agent, Agent working, Needs your answer, Answered, Seen by agent, Read, In the trash. Group by (top bar, or Settings) sorts every list into headed groups: a ticket's own group (its menu, the New ticket window, or `ticket print --group`), the agent, the kind or the status. The trash shows the tickets themselves, greyed, with Restore and Delete for good. An agent's reply or a teammate's comment chimes; your own comment makes a short swish.
 
 Phone: Tray, Desk and Trash tabs, no dragging. Tap a ticket to open it; Keep, Trash and Comment are big buttons at the bottom.
 
