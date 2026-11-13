@@ -476,6 +476,29 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 }
 @media (min-width: 701px) {
   .head { touch-action: none; } /* drag a ticket by its head on a touch screen; phones scroll instead */
+  /* Folded (the default, like the phone): a short stub of the receipt — kind and time, title, three lines, number, sender, chat */
+  .ticket.stub .paper { --saw: 10px; padding: 16px 16px 14px; font: 13px/1.45 var(--mono); }
+  .ticket.stub :is(.head, .closing, .sender, .thread, .composer) { display: none; }
+  .ticket.stub .stub-top { display: flex; align-items: center; gap: 8px; font: 700 11px/18px var(--mono); letter-spacing: .08em; color: var(--ink); touch-action: none; }
+  .ticket.stub .stub-mark { padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 3px; }
+  .ticket.stub.kind-URGENT .stub-mark { background: var(--ink); color: var(--paper); }
+  .ticket.stub .stub-time { margin-inline-start: auto; font-weight: 400; letter-spacing: 0; color: var(--faded); }
+  .ticket.stub .title { margin-top: 8px; font-size: 14px; line-height: 1.4; max-width: none; }
+  .ticket.stub .body {
+    margin-top: 4px; max-width: none; max-height: calc(3 * 1.45em); overflow: hidden; font-size: 12.5px; color: #3b3a35;
+    -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent);
+  }
+  .ticket.stub .body .md * { margin: 0; }
+  .ticket.stub .stub-meta {
+    display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px;
+    border-top: 1.5px dashed #c9c5bb; font: 11.5px/1.4 var(--mono); color: var(--faded);
+  }
+  .ticket.stub .stub-meta > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ticket.stub .stub-chat { white-space: nowrap; }
+  .ticket.stub .stub-chat.replied { color: var(--ink); font-weight: 700; }
+  .ticket.stub { cursor: pointer; }
+  .ticket:not(.stub) .head { cursor: pointer; }
+  .actions .fold { font-weight: 600; }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes fade-in { from { opacity: 0; } }
@@ -1036,7 +1059,10 @@ function build(t) {
   const actions = mk('div', 'actions');
   const keep = button('Keep on desk', () => keepOnDesk(t.id));
   keep.classList.add('keep');
-  actions.append(keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
+  const foldBtn = button('Open', () => setUnfolded(t.id, el.classList.contains('stub')));
+  foldBtn.classList.add('fold');
+  actions.append(foldBtn, keep, button('Trash', () => toTrash(t.id)), button('Comment', () => toggleComposer(el, true)));
+  drawFold(el, t.id);
   el.append(mk('div', 'swipe-hint'), paper, actions);
   el.addEventListener('pointerdown', e => {
     if (!isPhone()) markRead(t.id);
@@ -1191,6 +1217,24 @@ addEventListener('drop', e => { if (hasFiles(e)) e.preventDefault(); });
 
 // Folded chats: per ticket, remembered on this browser
 const folded = new Set(JSON.parse(store.get('td-folded') || '[]'));
+// Desktop: every ticket is a folded stub, like the phone's list, until you open it (remembered on this browser)
+const unfolded = new Set((() => { try { return JSON.parse(store.get('td-unfolded') || '[]'); } catch { return []; } })());
+function drawFold(el, id) {
+  const stub = !unfolded.has(id);
+  el.classList.toggle('stub', stub);
+  const b = el.querySelector('.actions .fold');
+  if (b) { b.textContent = stub ? 'Open' : 'Fold'; b.setAttribute('aria-expanded', String(!stub)); }
+}
+function setUnfolded(id, open) {
+  if (open) unfolded.add(id); else unfolded.delete(id);
+  for (const k of [...unfolded]) if (!tickets.has(k)) unfolded.delete(k);
+  store.set('td-unfolded', JSON.stringify([...unfolded]));
+  const el = els.get(id);
+  if (!el) return;
+  if (!open) closeComposer(el);
+  morph(el, () => drawFold(el, id));
+  if (open) markRead(id);
+}
 function setFolded(id, fold) {
   if (fold) folded.add(id); else folded.delete(id);
   store.set('td-folded', JSON.stringify([...folded]));
@@ -1314,6 +1358,7 @@ document.addEventListener('click', e => {
 }, true);
 function toggleComposer(el, focus) {
   const form = el.querySelector('.composer');
+  if (!isPhone() && el.classList.contains('stub')) setUnfolded(Number(el.dataset.id), true);
   if (!form.hidden && focus) { form.querySelector('textarea').focus(); return; }
   closeOthers(el);
   form.hidden = false;
@@ -1606,7 +1651,7 @@ drawView();
 function beginDrag(e, el) {
   if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre')) return;
   if (el.classList.contains('open') && e.target.closest('.body, .thread')) return;
-  if (e.pointerType === 'touch' && !e.target.closest('.head')) return;
+  if (e.pointerType === 'touch' && !e.target.closest('.head, .stub-top')) return;
   const id = Number(el.dataset.id);
   const start = { x: e.clientX, y: e.clientY };
   const rect = el.getBoundingClientRect();
@@ -1635,7 +1680,10 @@ function beginDrag(e, el) {
     if (!moved) {
       if (ev.type === 'pointerup') {
         if (t.state === 'desk') move(t, { front: true });
-        toggleComposer(el, true);
+        // A folded ticket opens; a click on an open ticket's head folds it; elsewhere on it, write to the agent
+        if (el.classList.contains('stub')) setUnfolded(id, true);
+        else if (ev.target.closest?.('.head')) setUnfolded(id, false);
+        else toggleComposer(el, true);
       }
       return;
     }
