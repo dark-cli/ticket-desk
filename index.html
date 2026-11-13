@@ -636,8 +636,10 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .bar-select { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 select { font: inherit; font-size: 13px; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-height: 32px; }
 @media (min-width: 701px) {
-  #trash-panel { width: min(470px, 100vw); }
-  #trash-list { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 14px 14px 30px; }
+  #trash-panel { width: min(470px, calc(100vw - var(--agents-w, 0px) - 120px)); }
+  #trash-list { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 14px 14px 30px; overflow-x: hidden; }
+  /* In the drawer a ticket is never wider than it: folded stubs, the slim header, greyed */
+  #trash-list .ticket { width: 100%; max-width: var(--ticket-width); }
   #trash-list .actions { opacity: 1; }
   #tray .group-head, #trash-list .group-head { align-self: stretch; padding-inline: 4px; }
   /* Grid: the phone's list of stubs in several columns, one per group; tickets stack, an open one pushes the rest down */
@@ -2499,6 +2501,13 @@ function place(t) {
   if (!el) el = build(t);
   el.classList.remove('lifted');
   el.style.position = el.style.transform = el.style.transformOrigin = '';
+  // Into the trash (or found there when the page loads): folded, like a stub; a click still opens it
+  if (t.state === 'trash' && el.dataset.placed !== 'trash' && unfolded.has(t.id)) {
+    unfolded.delete(t.id);
+    store.set('td-unfolded', JSON.stringify([...unfolded]));
+    drawFold(el, t.id);
+  }
+  el.dataset.placed = t.state;
   drawActions(el, t);
   // The lists' order (and group headings) come from arrange(); here only which list, and the desk's spot
   const list = t.state === 'tray' ? tray : t.state === 'desk' ? plane : $('#trash-list');
