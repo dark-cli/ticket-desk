@@ -227,7 +227,8 @@ class Desk:
         for table, column, kind in (("comments", "person", "TEXT"), ("tickets", "opened_by", "TEXT"), ("tickets", "grp", "TEXT"),
                                     ("tickets", "agent_id", "INTEGER"), ("tickets", "assignee", "TEXT"),
                                     ("tickets", "assign_pending", "INTEGER NOT NULL DEFAULT 0"), ("comments", "agent_id", "INTEGER"),
-                                    ("tickets", "pos", "REAL")):
+                                    ("tickets", "pos", "REAL"), ("tickets", "rewrite_for", "TEXT"),
+                                    ("tickets", "original", "TEXT")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -286,7 +287,7 @@ class Desk:
         """A ticket is someone's own when they printed or opened it, or it is assigned to them."""
         if who.kind == "agent":
             return ticket["agentId"] == who.id or (ticket["assignee"] or {}).get("id") == who.member
-        return (ticket["kind"] == "OWNER" and (ticket.get("openedBy") or {}).get("person") == who.id) \
+        return (ticket.get("openedBy") or {}).get("person") == who.id \
             or (ticket["assignee"] or {}).get("id") == who.member
 
     def need_manage(self, ticket, who):
@@ -359,7 +360,9 @@ class Desk:
             "assignee": self._assignee(row["assignee"]), "assignPending": bool(row["assign_pending"]),
             "agentId": row["agent_id"], "agentName": self._agent_name(row["agent_id"]),
             "comments": self._comments(row["id"]),
-            **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" else {}),
+            **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" or row["opened_by"] else {}),
+            # Agent rewrite: who is asked to clean it up, and what the person first wrote (kept, never lost)
+            "rewriteFor": row["rewrite_for"], "original": json.loads(row["original"]) if row["original"] else None,
         }
 
     def get(self, ticket_id):
@@ -406,11 +409,19 @@ class Desk:
         text = clean_text(body.get("text"), "message", empty_ok=True)
         group = clean_group(body.get("group"))
         assignee = self.clean_assignee(body.get("assignee"))
+        # Its kind is the person's pick on the ticket (a request to an agent unless they say urgent, ask...)
+        kind = str(body.get("kind") or "OWNER").upper()
+        if kind not in KINDS | {"OWNER"}:
+            raise BadRequest("kind must be OWNER, URGENT, ASK, DONE or FYI")
+        rewrite_for = original = None
+        if body.get("rewrite"):
+            rewrite_for = self._rewrite_target(assignee, to)
+            original = json.dumps({"title": title, "text": text, "kind": kind, "group": group or ""}, ensure_ascii=False)
         with self.db:
             cur = self.db.execute(
-                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, opened_by, grp, assignee)"
-                " VALUES ('OWNER',?,'[]',?,?,'tray',?,?,?)",
-                (title, to, now(), person, group, assignee),
+                "INSERT INTO tickets (kind, title, lines, sender, created_at, state, opened_by, grp, assignee, rewrite_for, original)"
+                " VALUES (?,?,'[]',?,?,'tray',?,?,?,?,?)",
+                (kind, title, to, now(), person, group, assignee, rewrite_for, original),
             )
             note = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
@@ -418,6 +429,25 @@ class Desk:
             )
             self._attach(uploads, cur.lastrowid, note.lastrowid)
         return self.get(cur.lastrowid)
+
+    @staticmethod
+    def _rewrite_target(assignee, sender):
+        """Who rewrites a ticket: the agent it is assigned to, else the agent it is for, else clinic-main."""
+        if assignee and assignee.startswith("agent:"):
+            return assignee.split(":", 1)[1]
+        return sender or "clinic-main"
+
+    def ask_rewrite(self, ticket_id):
+        """A person asks an agent to rewrite a ticket; what is on it now is kept as the original (the first one stays)."""
+        t = self.get(ticket_id)
+        target = self._rewrite_target((t["assignee"] or {}).get("id"), t["from"] if t.get("openedBy") else "")
+        first = next((c for c in t["comments"] if c["author"] == "owner"), None) if t.get("openedBy") else None
+        original = t["original"] or {"title": t["title"], "text": "\n".join(t["lines"]) or (first["text"] if first else ""),
+                                     "kind": t["kind"], "group": t["group"]}
+        with self.db:
+            self.db.execute("UPDATE tickets SET rewrite_for = ?, original = ? WHERE id = ?",
+                            (target, json.dumps(original, ensure_ascii=False), ticket_id))
+        return self.get(ticket_id)
 
     def senders(self):
         rows = self.db.execute(
@@ -452,6 +482,11 @@ class Desk:
         assignee = self.clean_assignee(body["assignee"]) if "assignee" in body else before
         # Assigned to an agent: it reaches that agent's inbox until it answers or acks
         pending = 1 if assignee != before and (assignee or "").startswith("agent:") else int(ticket["assignPending"] and assignee == before)
+        if body.get("rewrite") and not ticket["rewriteFor"]:
+            self.ask_rewrite(ticket_id)
+        elif body.get("rewrite") is False:
+            with self.db:
+                self.db.execute("UPDATE tickets SET rewrite_for = NULL WHERE id = ?", (ticket_id,))
         trashed = ticket["trashedAt"]
         if state == "trash" and ticket["state"] != "trash":
             trashed = now()
@@ -465,16 +500,21 @@ class Desk:
         return self.get(ticket_id)
 
     def rewrite(self, ticket_id, body):
-        """An agent rewrites its own ticket's title and lines (a tracker ticking its parts); place and chat stay."""
-        self.get(ticket_id)
+        """An agent rewrites a ticket's title and lines (a tracker ticking its parts, or a rewrite the person asked
+        for), and its kind and group if given; place and chat stay, and a rewrite request is done."""
+        t = self.get(ticket_id)
         title = clean_text(body.get("title"), "title")
         lines = body.get("lines", [])
         if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
             raise BadRequest("lines must be a list of text")
         split = [part for line in lines for part in line.split("\n")]
+        kind = str(body.get("kind") or t["kind"]).upper()
+        if kind not in KINDS | {"OWNER"}:
+            raise BadRequest("kind must be URGENT, ASK, DONE, FYI or OWNER")
+        group = clean_group(body["group"]) if "group" in body else t["group"] or None
         with self.db:
-            self.db.execute("UPDATE tickets SET title=?, lines=? WHERE id=?",
-                            (title, json.dumps(split, ensure_ascii=False), ticket_id))
+            self.db.execute("UPDATE tickets SET title=?, lines=?, kind=?, grp=?, rewrite_for=NULL WHERE id=?",
+                            (title, json.dumps(split, ensure_ascii=False), kind, group, ticket_id))
         return self.get(ticket_id)
 
     def delete(self, ticket_id):
@@ -495,8 +535,11 @@ class Desk:
             self._attach(uploads, ticket_id, cur.lastrowid)
         return self.get(ticket_id)
 
-    def mark_handled(self, ticket_id):
+    def mark_handled(self, ticket_id, rewrite_too=False):
         self.get(ticket_id)
+        if rewrite_too:  # ack: handled, a rewrite request included (a reply alone leaves it waiting for the update)
+            with self.db:
+                self.db.execute("UPDATE tickets SET rewrite_for = NULL WHERE id = ?", (ticket_id,))
         with self.db:
             self.db.execute(
                 "UPDATE comments SET handled = 1 WHERE ticket_id = ? AND author = 'owner' AND handled = 0",
@@ -532,8 +575,11 @@ class Desk:
         if names:
             query += f" OR (t.assign_pending = 1 AND t.assignee IN ({','.join('?' * len(names))}))"
             args += names
+            plain = [n.split(":", 1)[1] for n in names]
+            query += f" OR t.rewrite_for IN ({','.join('?' * len(plain))})"
+            args += plain
         elif not sender:
-            query += " OR t.assign_pending = 1"
+            query += " OR t.assign_pending = 1 OR t.rewrite_for IS NOT NULL"
         rows = self.db.execute(f"SELECT * FROM tickets t WHERE {query} ORDER BY t.id", args).fetchall()
         return [self._shape(r) for r in rows]
 
@@ -1193,8 +1239,8 @@ async def change(request):
     if ticket["state"] == "trash":
         presence.drop_ticket(number)
         await hub.push_presence()
-    if ticket["assignPending"]:
-        hub.comment_arrived()  # wakes the agent it was assigned to
+    if ticket["assignPending"] or ticket["rewriteFor"]:
+        hub.comment_arrived()  # wakes the agent it was assigned to, or asked to rewrite it
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
@@ -1224,7 +1270,10 @@ async def reply(request):
 
 async def rewrite(request):
     number = ticket_id(request)
-    desk.need_manage(desk.get(number), who(request))
+    t, me = desk.get(number), who(request)
+    # The agent asked to rewrite it may, whatever its role; otherwise as any change
+    if not (t["rewriteFor"] and t["rewriteFor"] in {me.name, me.session}):
+        desk.need_manage(t, me)
     ticket = desk.rewrite(number, await read_json(request))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
@@ -1289,7 +1338,7 @@ async def get_file(request):
 
 async def ack(request):
     who(request).need("reply", "mark comments handled")
-    ticket = desk.mark_handled(ticket_id(request))
+    ticket = desk.mark_handled(ticket_id(request), rewrite_too=True)
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 

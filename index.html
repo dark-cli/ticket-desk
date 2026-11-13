@@ -529,6 +529,43 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 #look output { font-variant-numeric: tabular-nums; color: var(--text); }
 #look button { justify-self: end; }
 .look-btn { font-weight: 700; }
+/* The working sign: across the top of the ticket, folded or open */
+.work-strip {
+  display: flex; align-items: center; gap: 7px; margin: -6px -6px 10px; padding: 4px 9px; border-radius: 4px;
+  background: color-mix(in srgb, #0b8f8f 14%, transparent); color: #076c6c; font: 700 11.5px/1.35 var(--ui); overflow-wrap: anywhere;
+}
+.work-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #0b8f8f; animation: pulse 1.2s ease-in-out infinite; }
+.ticket.working .paper { box-shadow: inset 5px 0 0 var(--kind, transparent), inset 0 0 0 2px color-mix(in srgb, #0b8f8f 55%, transparent); }
+.ticket.expanded .work-strip, .ticket:not(.stub) .work-strip { margin: 0 0 12px; }
+/* What the person wrote before an agent rewrote it */
+.original-box { margin-top: var(--line-h, 12px); border: 1px dashed #c9c5bb; border-radius: 4px; padding: 4px 8px; font-size: .92em; color: var(--faded); }
+.original-box summary { cursor: pointer; font: 600 11px/1.6 var(--ui); }
+.original-title { font-weight: 700; margin: 4px 0; color: var(--ink); }
+.ticket.stub .original-box { display: none; }
+/* A new ticket, written in place on the tray */
+#draft-slot { display: flex; justify-content: center; padding: 12px 12px 0; }
+#draft-slot:empty { display: none; }
+.draft-ticket { width: var(--ticket-width); max-width: calc(100% - 24px); }
+.draft-ticket .paper { padding: 16px 16px 14px; font: 13px/1.45 var(--mono); display: grid; gap: 8px; }
+.draft-ticket.saving { opacity: .6; pointer-events: none; }
+.draft-top { display: flex; align-items: center; gap: 6px; }
+.draft-kind { font: 700 11px/18px var(--mono); letter-spacing: .06em; background: var(--kind); color: var(--on-kind); border: 0; border-radius: 3px; padding: 1px 4px; min-height: 0; }
+.draft-arrow { color: var(--faded); }
+.draft-ticket input, .draft-ticket textarea {
+  width: 100%; border: 0; border-bottom: 1px dashed #c9c5bb; background: transparent; color: var(--ink); padding: 4px 2px; font: inherit; outline: none;
+}
+.draft-ticket input:focus, .draft-ticket textarea:focus { border-bottom-color: var(--ink); }
+.draft-to { flex: 1; min-width: 0; font-size: 12px !important; color: var(--faded) !important; }
+.draft-title { font-weight: 800 !important; font-size: 14px !important; }
+.draft-body { min-height: 60px; resize: none; }
+.draft-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.draft-group { flex: 1 1 120px; width: auto !important; font-size: 12px !important; }
+.draft-rewrite { display: inline-flex; align-items: center; gap: 4px; font: 600 12px/1.3 var(--ui); color: var(--ink); cursor: pointer; }
+.draft-rewrite input { width: auto; }
+.draft-foot { display: flex; align-items: center; gap: 6px; justify-content: end; }
+.draft-hint { flex: 1; font: 11px/1.3 var(--ui); color: var(--faded); }
+.draft-foot button { min-height: 28px; font-size: 12px; }
+.draft-foot button:not(.primary) { color: var(--ink); background: transparent; border-color: #c9c5bb; }
 .ticket .stub-mark { background: var(--kind) !important; border-color: var(--kind) !important; color: var(--on-kind) !important; }
 .ticket .mark { color: var(--kind); }
 /* Status: where the ticket stands, one chip on the stub and on the open receipt */
@@ -599,7 +636,16 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   .group-head { margin: 8px 4px -4px; font-size: 13px; }
   .bar #online-btn { display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0 2px; padding: 0; border-color: transparent; border-radius: 10px; background: transparent; position: relative; }
   .bar #online-btn::after { content: ""; position: absolute; inset: -4px; }
-  .bar #online-btn .label, .bar #online-btn .online-count { display: none; }
+  .bar #online-btn .label { display: none; }
+  .bar #online-btn .online-count:not(:empty) {
+    display: block; position: absolute; inset-block-end: -1px; inset-inline-end: -3px; min-width: 15px; height: 15px; padding: 0 3px;
+    border-radius: 8px; background: var(--live); color: #fff; font: 700 10px/15px var(--ui); text-align: center;
+  }
+  .bar #online-btn .online-count:not(:empty) ~ .online-dot, .bar #online-btn .online-dot:has(~ .online-count:not(:empty)) { display: none; }
+  .draft-ticket { width: 100%; max-width: 560px; }
+  #draft-slot { padding: 12px 16px 0; }
+  .draft-ticket input, .draft-ticket textarea, .draft-title, .draft-to, .draft-group { font-size: 16px !important; }
+  .draft-foot button { min-height: 40px; }
   .bar #online-btn .online-dot { position: absolute; inset-block-start: 5px; inset-inline-end: 4px; }
   .bar #online-btn .badge { position: absolute; inset-block-start: 0; inset-inline-end: -2px; }
   .online-body { padding: 4px 18px 20px; }
@@ -686,6 +732,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 <div id="main">
   <section id="tray-col" aria-labelledby="tray-label">
     <p class="col-label" id="tray-label">Tray</p>
+    <div id="draft-slot"></div>
     <div id="tray"></div>
     <p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p>
   </section>
@@ -751,6 +798,11 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
       <button type="button" data-sound="drop">Into the bin</button>
       <button type="button" data-sound="reply">A reply</button>
       <button type="button" data-sound="send">Sent</button>
+      <button type="button" data-sound="unfold">Open</button>
+      <button type="button" data-sound="fold">Fold</button>
+      <button type="button" data-sound="pick">Pick up</button>
+      <button type="button" data-sound="tick">Moved to a column</button>
+      <button type="button" data-sound="restore">Restore</button>
     </div>
     <div class="settings-row"><label>Desk columns by <select class="group-by" aria-label="Desk columns by"></select></label></div>
     <div class="settings-row desktop-only"><label>Desk <select id="layout-select" aria-label="Desk layout"><option value="canvas">Free canvas</option><option value="grid">Grid</option></select></label></div>
@@ -808,6 +860,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 
 <div id="look" popover aria-label="Text size and ticket width">
   <label>Text size <input type="range" id="look-size" min="80" max="150" step="5"><output id="look-size-out"></output></label>
+  <label>Sound volume <input type="range" id="look-volume" min="0" max="100" step="5"><output id="look-volume-out"></output></label>
   <label class="desktop-only">Ticket width <input type="range" id="look-width" min="300" max="640" step="10"><output id="look-width-out"></output></label>
   <button type="button" id="look-reset">Reset</button>
 </div>
@@ -887,8 +940,13 @@ const SOUNDS = {
   drop: { fill: fillDrop, seconds: 0.24, level: 0.15 },
   reply: { fill: fillReply, seconds: 0.62, level: 0.13 },
   send: { fill: fillSend, seconds: 0.16, level: 0.1 },
+  unfold: { fill: fillFlick(1), seconds: 0.11, level: 0.07 },
+  fold: { fill: fillFlick(-1), seconds: 0.1, level: 0.06 },
+  pick: { fill: fillTick(1700), seconds: 0.05, level: 0.05 },
+  tick: { fill: fillTick(1150), seconds: 0.07, level: 0.07 },
+  restore: { fill: fillRestore, seconds: 0.22, level: 0.08 },
 };
-const LINES_PER_SEC = 9;  // how fast the printer feeds lines: a ticket's sound lasts as long as its paper
+const LINES_PER_SEC = 20; // a modern printer's speed: a ticket's sound still lasts as long as its paper
 const MOTOR_HZ = 295;     // the whirr's pitch
 const STEPS_PER_SEC = 56; // how fast the motor's steps tick by
 const PAPER_FEED = 1.0;   // how much soft paper hiss under the whirr
@@ -1006,6 +1064,40 @@ function fillDrop(data, rate) {
     data[i] = sound * Math.min(1, t / 0.0015) * smooth((n - i) / (rate * 0.03));
   }
 }
+function fillFlick(direction) {
+  // A sheet turning: a short breath of paper, rising when it opens, falling when it folds
+  return (data, rate) => {
+    const n = data.length;
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) {
+      const x = i / n, noise = Math.random() * 2 - 1;
+      const hz = direction > 0 ? 900 + 2600 * x : 3400 - 2400 * x;
+      a += (noise - a) * onePole(hz, rate);
+      b += (noise - b) * onePole(hz * 0.4, rate);
+      data[i] = (a - b) * smooth(x / 0.3) * (1 - x) * (1 - x);
+    }
+  };
+}
+function fillTick(hz) {
+  // A small dry click: picked up, or put somewhere else
+  return (data, rate) => {
+    for (let i = 0; i < data.length; i++) {
+      const t = i / rate;
+      data[i] = Math.sin(2 * Math.PI * hz * t) * Math.exp(-t / 0.008) + (Math.random() * 2 - 1) * Math.exp(-t / 0.002) * 0.3;
+    }
+  };
+}
+function fillRestore(data, rate) {
+  // Out of the bin: a quick rising swish and a soft tap
+  const n = data.length;
+  let a = 0;
+  for (let i = 0; i < n; i++) {
+    const x = i / n, t = i / rate, noise = Math.random() * 2 - 1;
+    a += (noise - a) * onePole(600 + 3000 * x, rate);
+    const tap = x > 0.7 ? Math.sin(2 * Math.PI * 520 * (t - 0.7 * n / rate)) * Math.exp(-(t - 0.7 * n / rate) / 0.012) * 0.5 : 0;
+    data[i] = a * smooth(x / 0.5) * (1 - smooth((x - 0.65) / 0.1)) + tap;
+  }
+}
 function fillReply(data, rate) {
   // A soft two-note chime: someone answered
   const n = data.length;
@@ -1037,8 +1129,14 @@ async function audioReady() {
   return audio.state === 'running';
 }
 // The one way every sound is played, live or preview. It never waits on an animation.
+let volume = 1, master = null;  // one volume for every sound (Aa)
+function masterGain() {
+  if (!master) { master = audio.createGain(); master.connect(audio.destination); }
+  master.gain.value = volume;
+  return master;
+}
 async function play(name, options = {}) {
-  if (!soundOn && !options.preview) return;
+  if ((!soundOn || volume <= 0) && !options.preview) return;
   try {
     if (!(await audioReady())) {
       if (name === 'print' && !options.preview) { pendingSound = { name, options }; drawControls(); }
@@ -1047,7 +1145,7 @@ async function play(name, options = {}) {
     const sound = SOUNDS[name], seconds = options.seconds || sound.seconds;
     const source = audio.createBufferSource();
     source.buffer = pcm(seconds, sound.fill, sound.level);
-    source.connect(audio.destination);
+    source.connect(masterGain());
     let at = audio.currentTime + 0.01 + (options.delay || 0);
     if (name === 'print') { at = Math.max(at, nextPrintAt); nextPrintAt = at + seconds; }
     source.start(at);
@@ -1235,10 +1333,10 @@ function build(t) {
   }
   paper.append(mk('div', 'rule closing', PRINTER_RULE));
   // Not on the real ticket, but the desk needs them: the id agents reply to, and who sent it.
-  paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? (t.kind === 'OWNER' ? '  to: ' : '  from: ') + t.from : ''))));
+  paper.append(autoDir(mk('div', 'sender', number(t.id) + (t.from ? (t.openedBy ? '  to: ' : '  from: ') + t.from : ''))));
   paper.append(mk('div', 'thread'));
   const stubMeta = mk('div', 'stub-meta');
-  stubMeta.append(autoDir(mk('span', 'stub-who', number(t.id) + (t.from ? (t.kind === 'OWNER' ? ' → ' : ' · ') + t.from : ''))), mk('span', 'stub-chat'));
+  stubMeta.append(autoDir(mk('span', 'stub-who', number(t.id) + (t.from ? (t.openedBy ? ' → ' : ' · ') + t.from : ''))), mk('span', 'stub-chat'));
   paper.append(stubMeta);
 
   const form = mk('form', 'composer');
@@ -1344,7 +1442,7 @@ function deleteForGood(id) {
 
 // ── Status: where a ticket stands, worked out from its chat (and who is working on it) ──
 const STATUSES = {
-  working: 'Agent working', waiting: 'Waiting for agent', reply: 'New reply', new: 'New',
+  working: 'Agent working', rewrite: 'Rewrite asked', waiting: 'Waiting for agent', reply: 'New reply', new: 'New',
   needs: 'Needs your answer', answered: 'Answered', seen: 'Seen by agent', read: 'Read', trashed: 'In the trash',
 };
 const STATUS_ORDER = Object.keys(STATUSES);
@@ -1356,6 +1454,7 @@ function workingOn(t) {
 function status(t) {
   if (t.state === 'trash') return 'trashed';
   if (workingOn(t)) return 'working';
+  if (t.rewriteFor) return 'rewrite';
   const people = t.comments.filter(c => c.author === 'owner'), last = t.comments[t.comments.length - 1];
   if (people.some(c => !c.handled)) return 'waiting';
   if (isUnread(t)) return last && last.author === 'agent' ? 'reply' : 'new';
@@ -1366,6 +1465,15 @@ function status(t) {
 }
 function drawStatus(el, t) {
   const st = status(t), who = workingOn(t);
+  // The working sign: a strip across the top of the ticket, folded or open, on every layout
+  const entry = board.agents.find(a => a.working && a.working.ticket === t.id);
+  let strip = el.querySelector('.work-strip');
+  if (entry && t.state !== 'trash') {
+    if (!strip) { strip = mk('div', 'work-strip'); el.querySelector('.paper').prepend(strip); }
+    strip.replaceChildren(mk('span', 'work-dot'), autoDir(mk('span', '', `${entry.session} is working on this` + (entry.working.note ? `: ${entry.working.note}` : ''))));
+    strip.title = `Since ${fmtTime(entry.working.since)}`;
+  } else strip?.remove();
+  el.classList.toggle('working', !!entry && t.state !== 'trash');
   for (const chip of el.querySelectorAll('.status')) {
     chip.dataset.st = st;
     chip.textContent = st === 'working' && who ? `${who} working` : STATUSES[st];
@@ -1480,8 +1588,16 @@ function arrangeColumns(list) {
 // Dragging in the grid: where it would land (a column and a place in it), shown by a line
 const dropMark = mk('div', 'drop-mark');
 function gridTarget(ev) {
-  const col = document.elementsFromPoint(ev.clientX, ev.clientY).map(e => e.closest?.('.grid-col')).find(Boolean);
-  if (!col) return null;
+  // Anywhere over the desk: the column nearest the pointer across, the slot nearest it down
+  const board = desk.getBoundingClientRect();
+  if (ev.clientX < board.left || ev.clientX > board.right || ev.clientY < board.top || ev.clientY > board.bottom) return null;
+  let col = null, best = Infinity;
+  for (const c of plane.querySelectorAll('.grid-col')) {
+    const r = c.getBoundingClientRect();
+    const d = ev.clientX < r.left ? r.left - ev.clientX : ev.clientX > r.right ? ev.clientX - r.right : 0;
+    if (d < best) { best = d; col = c; }
+  }
+  if (!col || best > 60) return null;
   const box = col.querySelector('.col-list');
   const items = [...box.children].filter(c => c.classList.contains('ticket'));
   let index = items.findIndex(c => { const r = c.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
@@ -1510,7 +1626,7 @@ function dropInGrid(t, target) {
   } else if (t.state === 'desk' && groupOf(t)[0] !== target.col.dataset.key) {
     toast(`Columns are by ${GROUP_BY[groupBy].toLowerCase()} now: it stays in its own`);
   }
-  play('land');
+  play(own.group !== undefined && own.group !== (t.group || '') ? 'tick' : 'land');
   ids.forEach((tid, i) => {
     const v = tickets.get(tid);
     if (!v) return;
@@ -1598,11 +1714,12 @@ function saveGroup(name) {
   if (renaming !== null) { // a column renamed: every ticket of its group moves with it
     const from = renaming;
     renaming = null;
-    if (name && name !== from) for (const v of [...tickets.values()]) if (v.group === from) move(v, { group: name });
+    if (name && name !== from) { play('tick'); for (const v of [...tickets.values()]) if (v.group === from) move(v, { group: name }); }
     return;
   }
   const t = tickets.get(groupFor);
   if (!t || (t.group || '') === name) return;
+  play('tick');
   move(t, { group: name });
 }
 $('#group-form').addEventListener('submit', e => { e.preventDefault(); saveGroup($('#group-name').value.trim()); });
@@ -1753,6 +1870,7 @@ function setUnfolded(id, open) {
   const el = els.get(id);
   if (!el) return;
   morph(el, () => drawFold(el, id));
+  play(open ? 'unfold' : 'fold');
   if (open) {
     markRead(id);
     if (!isPhone() && canReply()) el.querySelector('textarea').focus({ preventScroll: true });
@@ -1773,7 +1891,7 @@ const readStarted = !!readSeen && typeof readSeen === 'object';
 if (!readStarted) readSeen = {};
 const saveRead = () => store.set('td-read', JSON.stringify(readSeen));
 function isUnread(t) {
-  if (t.state === 'trash' || t.kind === 'OWNER' && !agentReplies(t)) return false;
+  if (t.state === 'trash' || t.openedBy && !agentReplies(t)) return false;
   const seen = readSeen[t.id];
   return seen === undefined || agentReplies(t) > seen;
 }
@@ -1815,7 +1933,7 @@ const canCreate = () => !me || rank(me.role) >= rank('create');
 function canManage(t) {
   if (!me || me.owner || rank(me.role) >= rank('all')) return true;
   if (rank(me.role) < rank('own')) return false;
-  return (t.kind === 'OWNER' && t.openedBy?.person === me.id) || t.assignee?.id === me.member;
+  return t.openedBy?.person === me.id || t.assignee?.id === me.member;
 }
 let seenJoins = null;
 async function loadMembers() {
@@ -1899,7 +2017,7 @@ function workLine(a) {
   const t = tickets.get(a.working.ticket);
   const link = mk('a', '', `#${a.working.ticket}${t ? ' ' + t.title : ''}`);
   link.addEventListener('click', () => showTicket(a.working.ticket));
-  line.append(`${a.session} working on `, link, a.working.note ? ` (${a.working.note})` : '', ` · since ${fmtTime(a.working.since)}`);
+  line.append(`${a.agent === 'this PC' ? 'Working' : a.session + ' working'} on `, link, a.working.note ? ` (${a.working.note})` : '', ` · since ${fmtTime(a.working.since)}`);
   return line;
 }
 function drawOnline() {
@@ -1935,8 +2053,10 @@ function drawOnline() {
   const byAgent = new Map();
   for (const a of members.agents) byAgent.set(a.name, { agent: a, sessions: [] });
   for (const s of board.agents) {
-    if (!byAgent.has(s.agent)) byAgent.set(s.agent, { agent: null, sessions: [] });
-    byAgent.get(s.agent).sessions.push(s);
+    // The ticket command on this PC has no token: each of its sessions is its own agent, by its --from name
+    const key = s.agent === 'this PC' ? s.session : s.agent;
+    if (!byAgent.has(key)) byAgent.set(key, { agent: null, sessions: [], local: s.agent === 'this PC' });
+    byAgent.get(key).sessions.push(s);
   }
   const rows = [...byAgent.entries()].sort((x, y) => (y[1].sessions.some(s => s.online) - x[1].sessions.some(s => s.online)) || x[0].localeCompare(y[0]));
   $('#agents-list').replaceChildren(...rows.map(([name, { agent, sessions }]) => {
@@ -1955,7 +2075,7 @@ function drawOnline() {
         }, 'danger');
         tools.append(revoke);
       }
-    } else tools.append(mk('span', 'member-sub', agent ? roleNames[agent.role] || agent.role : name === 'this PC' ? 'No token: this PC' : ''));
+    } else tools.append(mk('span', 'member-sub', agent ? roleNames[agent.role] || agent.role : 'On this PC'));
     const sub = mk('div', 'member-sub');
     const heard = sessions.reduce((best, s) => (!best || s.lastSeen > best ? s.lastSeen : best), agent?.lastSeen || null);
     sub.append(mk('span', '', (live ? 'Online' : `Last seen ${ago(heard)}`) + (agent?.machine ? ` · ${agent.machine}` : '')
@@ -1963,6 +2083,7 @@ function drawOnline() {
     const others = sessions.filter(s => s.session !== name && s.online && !s.working).map(s => s.session);
     if (others.length) sub.append(mk('span', '', 'Sessions: ' + others.join(', ')));
     for (const s of sessions) if (s.working) sub.append(workLine(s));
+    if (!agent && name === 'this PC') sub.append(mk('span', '', 'A ticket command with no --from name'));
     row.append(pic, autoDir(mk('span', 'member-name', name)), tools, sub);
     return row;
   }));
@@ -2023,6 +2144,7 @@ function saveAssignee(value) {
   const t = tickets.get(assignFor);
   $('#assign-dialog').close();
   if (!t || (t.assignee?.id || null) === value) return;
+  play('tick');
   move(t, { assignee: value });
 }
 $('#assign-form').addEventListener('submit', e => { e.preventDefault(); const n = $('#assign-other').value.trim(); if (n) saveAssignee(`agent:${n}`); });
@@ -2032,7 +2154,7 @@ function clickTicket(ev, el) {
   // (not in the text box, a link, a button or code, and not when you just selected text)
   const id = Number(el.dataset.id);
   if (el.classList.contains('stub')) { setUnfolded(id, true); return; }
-  if (ev.target.closest?.('.composer, a, button, pre, .thumb, .file-chip') || String(getSelection()).trim()) return;
+  if (ev.target.closest?.('.composer, a, button, pre, .thumb, .file-chip, .original-box, select, input') || String(getSelection()).trim()) return;
   setUnfolded(id, false);
 }
 function clickOnly(e, el) {
@@ -2060,7 +2182,7 @@ function writer(who) {
   return line;
 }
 function drawOpener(el, t) {
-  if (t.kind !== 'OWNER') return;
+  if (!t.openedBy) return;
   // A ticket a person opened carries that person at its head: their picture for the mascot, their name for CLAUDE
   const person = (t.openedBy?.person && people.get(t.openedBy.person)) || (!t.openedBy?.person && [...people.values()].find(p => p.owner)) || null;
   const pic = avatar(person);
@@ -2070,7 +2192,7 @@ function drawOpener(el, t) {
   el.querySelector('.sender').replaceChildren(writer(t.openedBy), autoDir(mk('span', '', `  ${number(t.id)}  to: ${t.from}`)));
   // Opened by whoever is looking: FROM YOU; by someone else: FROM their first name
   const by = t.openedBy?.person, name = t.openedBy?.name;
-  el.querySelector('.mark span').textContent = !by || by === myId || !name ? MARKS.OWNER : `> FROM ${name.split(' ')[0].toUpperCase()} <`;
+  if (t.kind === 'OWNER') el.querySelector('.mark span').textContent = !by || by === myId || !name ? MARKS.OWNER : `> FROM ${name.split(' ')[0].toUpperCase()} <`;
 }
 function agentWriter(name) {
   // An agent: the printer's mascot as its picture, and the name it prints with
@@ -2103,6 +2225,19 @@ function drawStub(el, t) {
     who.replaceChildren(memberPic(t.assignee), autoDir(mk('span', '', t.assignee.id === me?.member ? 'You' : t.assignee.name.split(' ')[0])));
     who.title = `Assigned to ${t.assignee.name}`;
   }
+  // What the person first wrote, kept under a fold once an agent rewrote it (or while it waits for the rewrite)
+  let orig = el.querySelector('.original-box');
+  if (t.original) {
+    if (!orig) {
+      orig = mk('details', 'original-box');
+      orig.append(mk('summary', '', 'Original'), mk('div', 'original-text'));
+      el.querySelector('.closing').before(orig);
+    }
+    orig.querySelector('summary').textContent = t.rewriteFor ? `Original (waiting for ${t.rewriteFor} to rewrite it)` : 'Original (what you wrote)';
+    const box = orig.querySelector('.original-text');
+    box.replaceChildren(autoDir(mk('div', 'original-title', t.original.title)));
+    if (t.original.text) box.append(md(t.original.text));
+  } else orig?.remove();
   el.classList.toggle('mine-to-do', !!t.assignee && t.assignee.id === me?.member && t.state !== 'trash');
   drawActions(el, t);
 }
@@ -2245,7 +2380,7 @@ function announce(old, t) {
 // As long as the real printer takes: its header, then every printed line (42 signs a line), then the feed and tear
 const PRINT_COLUMNS = 42, HEADER_LINES = 9, FEED_LINES = 3;
 const wrapped = text => String(text).split('\n').reduce((n, line) => n + Math.max(1, Math.ceil([...line].length / PRINT_COLUMNS)), 0);
-const printSeconds = t => Math.min(12, (HEADER_LINES + wrapped(t.title) + (t.lines.length ? 1 + wrapped(t.lines.join('\n')) : 0) + FEED_LINES) / LINES_PER_SEC + TEAR_SECONDS);
+const printSeconds = t => Math.min(6, (HEADER_LINES + wrapped(t.title) + (t.lines.length ? 1 + wrapped(t.lines.join('\n')) : 0) + FEED_LINES) / LINES_PER_SEC + TEAR_SECONDS);
 let seenId = Number(store.get('td-seen')) || 0;
 const firstVisit = store.get('td-seen') === null; // a first visit hasn't missed anything
 function markSeen(id) {
@@ -2358,6 +2493,7 @@ function toss(el) {
 }
 function restore(id) {
   const t = tickets.get(id);
+  play('restore');
   if (t.x === null || t.y === null) move(t, { state: 'tray' });
   else move(t, { state: 'desk', front: true });
 }
@@ -2396,7 +2532,15 @@ $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.2));
 $('#zoom-level').addEventListener('click', resetView);
 $('#zoom-reset').addEventListener('click', resetView);
 desk.addEventListener('wheel', e => {
-  if (isPhone() || layout === 'grid') return; // a grid scrolls like a page
+  if (isPhone()) return;
+  if (layout === 'grid') {
+    // The grid: a tilt wheel and Shift+wheel scroll sideways by themselves; the plain wheel over the empty desk or a
+    // column's name scrolls the columns sideways too (over tickets it scrolls down)
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.deltaX || e.target.closest('.col-list > .ticket')) return;
+    e.preventDefault();
+    plane.scrollLeft += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+    return;
+  }
   e.preventDefault();
   // A trackpad pinch arrives as ctrl + wheel.
   if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.1 : 0.0025)), e.clientX, e.clientY);
@@ -2408,9 +2552,25 @@ let pan = null, pinch = null;
 // the left button and a finger pan only from empty desk.
 const middle = e => e.pointerType === 'mouse' && e.button === 1;
 let pannedAt = 0;
-desk.addEventListener('mousedown', e => { if (e.button === 1 && !isPhone() && layout === 'canvas') e.preventDefault(); }); // no autoscroll, no paste
+desk.addEventListener('mousedown', e => { if (e.button === 1 && !isPhone()) e.preventDefault(); }); // no autoscroll, no paste
 desk.addEventListener('auxclick', e => { if (e.button === 1 && Date.now() - pannedAt < 300) e.preventDefault(); }); // a pan isn't a click on a link
 desk.addEventListener('pointerdown', e => {
+  if (!isPhone() && layout === 'grid' && middle(e)) { // the middle button pans the grid too, from anywhere on it
+    e.preventDefault();
+    desk.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY, left: plane.scrollLeft, top: plane.scrollTop };
+    desk.classList.add('panning');
+    const moveIt = ev => {
+      plane.scrollLeft = start.left - (ev.clientX - start.x);
+      plane.scrollTop = start.top - (ev.clientY - start.y);
+      if (ev.clientX !== start.x || ev.clientY !== start.y) pannedAt = Date.now();
+    };
+    const stop = () => { desk.classList.remove('panning'); desk.removeEventListener('pointermove', moveIt); desk.removeEventListener('pointerup', stop); desk.removeEventListener('pointercancel', stop); };
+    desk.addEventListener('pointermove', moveIt);
+    desk.addEventListener('pointerup', stop);
+    desk.addEventListener('pointercancel', stop);
+    return;
+  }
   if (isPhone() || layout === 'grid' || e.target.closest('#zoom') || (e.target.closest('.ticket') && !middle(e))) return;
   if (middle(e)) e.preventDefault();
   desk.setPointerCapture(e.pointerId);
@@ -2449,7 +2609,7 @@ drawView();
 function beginDrag(e, el) {
   if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre')) return;
   if (!canManage(tickets.get(Number(el.dataset.id)) || {})) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
-  if (el.classList.contains('open') && e.target.closest('.body, .thread, .composer')) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
+  if (el.classList.contains('open') && e.target.closest('.body, .thread, .composer, .original-box')) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
   if (e.pointerType === 'touch' && !e.target.closest('.head, .stub-top')) return;
   const id = Number(el.dataset.id);
   const start = { x: e.clientX, y: e.clientY };
@@ -2462,6 +2622,7 @@ function beginDrag(e, el) {
       if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
       moved = true;
       drag = { id };
+      play('pick');
       dragLayer.append(el);
       el.classList.add('lifted');
       Object.assign(el.style, { position: 'fixed', transformOrigin: '0 0', transform: `scale(${scale})`, zIndex: '' });
@@ -2771,6 +2932,8 @@ function ticketMenu(id) {
   if (canManage(t)) {
     items.push({ label: t.group ? `Group: ${t.group}…` : 'Put in a group…', run: () => editGroup(id) });
     items.push({ label: t.assignee ? `Assigned to ${t.assignee.name}…` : 'Assign to…', run: () => editAssignee(id) });
+    items.push(t.rewriteFor ? { label: `Cancel the rewrite (${t.rewriteFor})`, run: () => move(t, { rewrite: false }) }
+      : { label: 'Agent rewrite: clean it up', run: () => { play('tick'); move(t, { rewrite: true }); toast('An agent will rewrite it; your original stays on the ticket'); } });
   }
   if (may) items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}${t.from ? '  ·  ' + t.from : ''}`, items);
@@ -2798,7 +2961,7 @@ async function openNewTicket() {
   ($('#new-to').value ? $('#new-ticket-title') : $('#new-to')).focus();
 }
 function closeNewTicket() { $('#new-ticket').close(); }
-$('#new-btn').addEventListener('click', openNewTicket);
+$('#new-btn').addEventListener('click', () => newDraft());
 $('#new-close').addEventListener('click', closeNewTicket);
 $('#new-cancel').addEventListener('click', closeNewTicket);
 $('#new-text').addEventListener('keydown', e => {
@@ -2835,6 +2998,94 @@ $('#new-form').addEventListener('submit', async e => {
     toast(`Ticket ${number(t.id)} sent to ${to}`);
   } catch {} finally { $('#new-send').disabled = false; }
 });
+
+// ── A new ticket, written in place at the top of the tray ────────────
+let draft = null;
+async function newDraft() {
+  if (isPhone()) { showTab('tray'); scrollTo(0, 0); }
+  if (draft) { draft.title.focus(); return; }
+  const el = mk('article', 'ticket draft-ticket kind-OWNER');
+  const paper = mk('div', 'paper');
+  const top = mk('div', 'draft-top');
+  const kind = mk('select', 'draft-kind');
+  kind.setAttribute('aria-label', 'Kind');
+  for (const [v, label] of [['OWNER', 'TO AGENT'], ['URGENT', 'URGENT'], ['ASK', 'ASK'], ['FYI', 'FYI'], ['DONE', 'DONE']]) { const o = mk('option', '', label); o.value = v; kind.append(o); }
+  kind.addEventListener('change', () => { el.className = `ticket draft-ticket kind-${kind.value}`; });
+  const to = mk('input', 'draft-to');
+  to.setAttribute('aria-label', 'To agent'); to.placeholder = 'to agent'; to.setAttribute('list', 'draft-senders'); to.autocomplete = 'off';
+  to.value = store.get('td-last-to') || 'clinic-main';
+  const senders = mk('datalist'); senders.id = 'draft-senders';
+  top.append(kind, mk('span', 'draft-arrow', '→'), to, senders);
+  const title = autoDir(mk('input', 'draft-title'));
+  title.placeholder = 'Title'; title.setAttribute('aria-label', 'Title'); title.autocomplete = 'off'; title.maxLength = 300;
+  const body = autoDir(mk('textarea', 'draft-body'));
+  body.placeholder = 'Details (optional). Paste or drop files.'; body.setAttribute('aria-label', 'Details');
+  const meta = mk('div', 'draft-meta');
+  const group = autoDir(mk('input', 'draft-group'));
+  group.placeholder = 'Group (optional)'; group.setAttribute('aria-label', 'Group'); group.setAttribute('list', 'draft-groups'); group.autocomplete = 'off'; group.maxLength = 40;
+  const groups = mk('datalist'); groups.id = 'draft-groups';
+  groups.replaceChildren(...[...new Set([...tickets.values()].map(v => v.group).filter(Boolean))].sort().map(n => { const o = mk('option'); o.value = n; return o; }));
+  const rewriteBox = mk('label', 'draft-rewrite');
+  const rewrite = mk('input'); rewrite.type = 'checkbox';
+  rewriteBox.append(rewrite, ' Agent rewrite');
+  rewriteBox.title = 'An agent cleans up what you typed: the title, kind and group, missing details. Your original stays on the ticket.';
+  const att = attacher(() => {});
+  pasteInto(body, att);
+  meta.append(group, groups, rewriteBox, att.clip, att.input);
+  const foot = mk('div', 'draft-foot');
+  const save = button('Save', () => saveDraft(), 'primary');
+  foot.append(mk('span', 'draft-hint', coarse.matches ? '' : 'Enter: to the details · Ctrl+Enter or click away: save'), button('Discard', () => dropDraft()), save);
+  paper.append(top, title, body, att.list, meta, foot);
+  el.append(paper);
+  el.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); el.classList.add('drop-hover'); } });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-hover'); });
+  el.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-hover'); att.add([...e.dataTransfer.files]); });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveDraft(); return; }
+    if (e.key === 'Enter' && e.target === title && !e.isComposing) { e.preventDefault(); body.focus(); return; }
+    if (e.key === 'Escape') { e.stopPropagation(); if (draftEmpty()) dropDraft(); }
+  });
+  body.addEventListener('input', () => { body.style.height = 'auto'; body.style.height = Math.min(body.scrollHeight + 2, 320) + 'px'; });
+  draft = { el, kind, to, title, body, group, rewrite, att, saving: false };
+  $('#draft-slot').replaceChildren(el);
+  if (!isPhone()) $('#tray-col').scrollTop = 0;
+  if (!calm) el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 220, easing: 'ease-out' });
+  play('unfold');
+  title.focus();
+  api('GET', '/api/senders').then(names => senders.replaceChildren(...names.map(n => { const o = mk('option'); o.value = n; return o; }))).catch(() => {});
+}
+const draftEmpty = () => !draft || (!draft.title.value.trim() && !draft.body.value.trim() && !draft.att.files.length);
+function dropDraft() {
+  if (!draft) return;
+  draft.el.remove();
+  draft = null;
+  play('fold');
+}
+async function saveDraft() {
+  if (!draft || draft.saving) return;
+  if (draftEmpty()) { dropDraft(); return; }
+  const d = draft;
+  let title = d.title.value.trim(), text = d.body.value.trim();
+  if (!title) { title = text.split('\n')[0].slice(0, 120); } // details only: their first line is the title
+  const to = d.to.value.trim() || 'clinic-main';
+  d.saving = true;
+  d.el.classList.add('saving');
+  try {
+    const files = await uploadFiles(d.att.files);
+    const t = await send('POST', '/api/tickets/open', { to, title, text, files, kind: d.kind.value, group: d.group.value.trim(), rewrite: d.rewrite.checked });
+    store.set('td-last-to', to);
+    if (draft === d) { d.el.remove(); draft = null; }
+    apply(t);
+    markSeen(t.id);
+    play('send');
+    toast(`Ticket ${number(t.id)} sent to ${to}` + (d.rewrite.checked ? ', to be rewritten' : ''));
+  } catch { d.saving = false; d.el.classList.remove('saving'); }
+}
+// Clicking away saves it (or drops it when it is empty); a window or notice of the desk doesn't count
+document.addEventListener('pointerdown', e => {
+  if (!draft || draft.el.contains(e.target) || e.target.closest('dialog, #toast, #look, #new-btn')) return;
+  saveDraft();
+}, true);
 
 // ── The tray's width: drag its edge (desktop) ────────────────────────
 const TRAY_MIN = 260, TRAY_MAX = 900;
@@ -2877,7 +3128,7 @@ function setTrayWidth(px) {
 const POLL_MS = 10000;          // the safety net under the socket
 const SILENT_LIMIT_MS = 25000;  // the server pings every 10 s; this long without a word means dead
 const MAX_ANIMATED_CATCH_UP = 3;
-const mine = t => t.kind === 'OWNER' && (!t.openedBy?.person || t.openedBy.person === myId);
+const mine = t => !!t.openedBy && (!t.openedBy.person || t.openedBy.person === myId);
 function reconcile(list, missed) {
   // Brings this page in line with the whole desk. `missed` is the server's answer to
   // "what came after the last ticket I saw"; once loaded, anything unknown is new.
@@ -2968,7 +3219,7 @@ setLayout(layout);
 loadMembers();
 // Text size and ticket width (the Aa button), kept on this browser
 {
-  const LOOK = { size: 100, width: 400 };
+  const LOOK = { size: 100, width: 400, volume: 100 };
   let look = { ...LOOK };
   try { look = { ...LOOK, ...JSON.parse(store.get('td-look') || '{}') }; } catch {}
   const drawLook = () => {
@@ -2977,10 +3228,14 @@ loadMembers();
     else document.documentElement.style.setProperty('--ticket-width', look.width + 'px');
     $('#look-size').value = look.size; $('#look-size-out').textContent = look.size + '%';
     $('#look-width').value = look.width; $('#look-width-out').textContent = look.width + ' px';
+    volume = look.volume / 100;
+    $('#look-volume').value = look.volume; $('#look-volume-out').textContent = look.volume ? look.volume + '%' : 'Muted';
     store.set('td-look', JSON.stringify(look));
   };
   $('#look-size').addEventListener('input', e => { look.size = Number(e.target.value); drawLook(); });
   $('#look-width').addEventListener('input', e => { look.width = Number(e.target.value); drawLook(); });
+  $('#look-volume').addEventListener('input', e => { look.volume = Number(e.target.value); drawLook(); });
+  $('#look-volume').addEventListener('change', () => play('tick', { preview: true }));
   $('#look-reset').addEventListener('click', () => { look = { ...LOOK }; drawLook(); });
   drawLook();
 }
