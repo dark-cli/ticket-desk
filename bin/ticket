@@ -53,7 +53,8 @@ USAGE = """usage:
                                                          KIND: REPORT (a task finished), ASK (a question for
                                                          the owner), URGENT, TRACK (a progress tracker) or FYI
                                                          (a note); DONE still works and means REPORT. Prints the id
-  ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
+  ticket inbox [--wait] [--peek] [--from NAME]           the owner's unhandled comments, with their tickets
+                                                         (--peek: one line per ticket, not counted as shown)
   ticket reply ID "text" [--attach FILE ...] [--from NAME]
                                                          answer on the ticket (with files, e.g. a screenshot);
                                                          marks handled the comments inbox showed you; newer ones stay in the inbox
@@ -392,6 +393,7 @@ def cmd_print(args):
 
 def cmd_inbox(args):
     wait = take_flag(args, "--wait")
+    peek = take_flag(args, "--peek")
     sender = from_option(args)
     if only_positional(args):
         fail(f"inbox takes no other arguments\n{USAGE}", 2)
@@ -403,6 +405,13 @@ def cmd_inbox(args):
         found = call("GET", path, timeout=LONG_POLL + 15)
         if found or not wait:
             break
+    if peek:
+        # One line per ticket waiting, its newest comment's id: a watcher's view, never counted as shown (so a reply
+        # can't mark handled what only the watcher saw)
+        for ticket in found:
+            ids = [c["id"] for c in ticket.get("comments", []) if c.get("author") == "owner" and not c.get("handled")]
+            print(f"#{ticket['id']} {max(ids) if ids else 'assigned'} {ticket['title']}")
+        return
     if not found:
         print("No new comments.")
     for ticket in found:
