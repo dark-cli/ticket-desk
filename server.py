@@ -598,16 +598,25 @@ class Desk:
                             (state, by, now(), ticket_id))
         return self.get(ticket_id)
 
-    def mark_handled(self, ticket_id, rewrite_too=False):
+    def mark_handled(self, ticket_id, rewrite_too=False, up_to=None):
+        """The owner's comments handled — only up to the comment id `up_to` when given: the newest the agent was shown.
+        A comment that came after it stays unhandled, so the agent's inbox still wakes for it (2026-11-15: a reply
+        marked a comment handled that the agent had never read, and it was missed)."""
         self.get(ticket_id)
         if rewrite_too:  # ack: handled, a rewrite request included (a reply alone leaves it waiting for the update)
             with self.db:
                 self.db.execute("UPDATE tickets SET rewrite_for = NULL WHERE id = ?", (ticket_id,))
         with self.db:
-            self.db.execute(
-                "UPDATE comments SET handled = 1 WHERE ticket_id = ? AND author = 'owner' AND handled = 0",
-                (ticket_id,),
-            )
+            if up_to is None:
+                self.db.execute(
+                    "UPDATE comments SET handled = 1 WHERE ticket_id = ? AND author = 'owner' AND handled = 0",
+                    (ticket_id,),
+                )
+            else:
+                self.db.execute(
+                    "UPDATE comments SET handled = 1 WHERE ticket_id = ? AND author = 'owner' AND handled = 0 AND id <= ?",
+                    (ticket_id, up_to),
+                )
             self.db.execute("UPDATE tickets SET assign_pending = 0 WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
 
@@ -615,7 +624,7 @@ class Desk:
         self.get(ticket_id)
         uploads = self._check_uploads(file_ids(body))
         text = clean_text(body.get("text"), "reply", empty_ok=bool(uploads))
-        self.mark_handled(ticket_id)
+        self.mark_handled(ticket_id, up_to=seen_up_to(body))
         with self.db:
             cur = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, handled, agent_id) VALUES (?,'agent',?,?,1,?)",
@@ -1197,6 +1206,16 @@ async def guard(request, handler):
         return json_response({"error": str(e)}, 403)
 
 
+def seen_up_to(body):
+    """The newest owner comment the agent was shown (`upTo`, a comment id); none: every comment, as before"""
+    up_to = body.get("upTo")
+    if up_to is None:
+        return None
+    if not isinstance(up_to, int) or isinstance(up_to, bool) or up_to < 0:
+        raise BadRequest("upTo must be a comment id")
+    return up_to
+
+
 async def read_json(request):
     raw = await request.read()
     try:
@@ -1437,7 +1456,7 @@ async def get_file(request):
 
 async def ack(request):
     who(request).need("reply", "mark comments handled")
-    ticket = desk.mark_handled(ticket_id(request), rewrite_too=True)
+    ticket = desk.mark_handled(ticket_id(request), rewrite_too=True, up_to=seen_up_to(await read_json(request)))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 

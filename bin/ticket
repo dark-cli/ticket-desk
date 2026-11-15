@@ -36,6 +36,8 @@ IS_LOCAL = urllib.parse.urlsplit(BASE).hostname in ("127.0.0.1", "localhost", ":
 # The desk's data folder on this machine (the container mounts ./data): attachments are opened there in place
 DATA = Path(os.environ.get("TICKET_DESK_DATA") or Path(__file__).resolve().parent.parent / "data")
 DOWNLOADS = Path.home() / ".cache" / "ticket-desk" / "files"
+# The newest owner comment shown on each ticket, per desk: a reply or an ack marks only those handled
+SEEN = Path.home() / ".cache" / "ticket-desk" / "seen.json"
 MAX_FILE = 20 * 1024 * 1024
 LONG_POLL = 30
 KINDS = ("URGENT", "ASK", "REPORT", "FYI", "TRACK")
@@ -54,8 +56,8 @@ USAGE = """usage:
   ticket inbox [--wait] [--from NAME]                    the owner's unhandled comments, with their tickets
   ticket reply ID "text" [--attach FILE ...] [--from NAME]
                                                          answer on the ticket (with files, e.g. a screenshot);
-                                                         marks its comments handled
-  ticket ack ID [--from NAME]                            mark its comments handled with no reply
+                                                         marks handled the comments inbox showed you; newer ones stay in the inbox
+  ticket ack ID [--from NAME]                            mark the comments inbox showed you handled, no reply
   ticket update ID ["Title" ["Line" ...]] [--kind KIND] [--group NAME] [--from NAME]
                                                          rewrite a ticket's title and lines (a tracker ticking its
                                                          parts, or a REWRITE REQUESTED ticket), and its kind and group;
@@ -263,8 +265,45 @@ def writer(comment):
     return f"{(name or 'SOMEONE').upper()}, A TEAMMATE (NOT THE OWNER)"
 
 
+def load_seen():
+    try:
+        raw = json.loads(SEEN.read_text())
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember_seen(ticket):
+    """This ticket's owner comments were shown: the newest one's id is kept for the next reply or ack"""
+    ids = [c["id"] for c in ticket.get("comments", []) if c.get("author") == "owner" and isinstance(c.get("id"), int)]
+    if not ids:
+        return
+    seen = load_seen()
+    desk = seen.setdefault(BASE, {})
+    desk[str(ticket["id"])] = max(ids + [desk.get(str(ticket["id"]), 0)])
+    try:
+        SEEN.parent.mkdir(parents=True, exist_ok=True)
+        SEEN.write_text(json.dumps(seen))
+    except OSError:
+        pass
+
+
+def seen_body(number):
+    """upTo for a reply or an ack: the newest comment shown on it; 0 when none was shown (nothing is marked)"""
+    return {"upTo": int(load_seen().get(BASE, {}).get(str(number), 0))}
+
+
+def still_new(ticket):
+    """Say so when the owner wrote more than was shown: those comments stay in the inbox"""
+    new = [c for c in ticket.get("comments", []) if c.get("author") == "owner" and not c.get("handled")]
+    if new:
+        print(f"NOTE: {len(new)} newer comment(s) on #{ticket['id']} you haven't read yet. They stay in your inbox: "
+              f"run `ticket inbox --from NAME` and answer them.")
+
+
 def show_ticket(ticket):
     number = ticket["id"]
+    remember_seen(ticket)
     pending = [c for c in ticket["comments"] if c["author"] == "owner" and not c["handled"]]
     bar = "=" * 72
     print(bar)
@@ -378,8 +417,10 @@ def cmd_reply(args):
         fail(f'reply needs an ID and one quoted text\n{USAGE}', 2)
     number = ticket_id(args[0])
     files = upload(attach) if attach else []
-    ticket = call("POST", f"/tickets/{number}/reply", {"text": args[1] if len(args) == 2 else "", "files": files})
+    body = {"text": args[1] if len(args) == 2 else "", "files": files, **seen_body(number)}
+    ticket = call("POST", f"/tickets/{number}/reply", body)
     print(f"Replied on ticket #{number}" + (f" with {len(files)} file(s)." if files else "."))
+    still_new(ticket)
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
 
@@ -402,8 +443,9 @@ def cmd_ack(args):
     if len(args) != 1:
         fail(f"ack needs an ID\n{USAGE}", 2)
     number = ticket_id(args[0])
-    call("POST", f"/tickets/{number}/ack", {})
-    print(f"Comments on ticket #{number} marked handled.")
+    ticket = call("POST", f"/tickets/{number}/ack", seen_body(number))
+    print(f"Comments on ticket #{number} you were shown marked handled.")
+    still_new(ticket)
 
 
 def cmd_update(args):
