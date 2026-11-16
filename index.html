@@ -270,7 +270,9 @@ dialog#lightbox::backdrop { background: rgba(0,0,0,.6); }
 #lightbox-prev, #lightbox-next { font-size: 22px; min-width: 44px; justify-content: center; }
 /* A text file read in place (#148): Markdown rendered, code and data in colour, a CSV as a table */
 #lightbox-doc {
-  justify-self: center; width: min(980px, calc(100% - 16px)); min-height: 0; overflow: auto; margin: 0 8px calc(8px + env(safe-area-inset-bottom));
+  /* Wide by default; the person drags its corner or uses − and + to set the width, kept on this browser (the owner, #148) */
+  justify-self: center; width: min(1280px, calc(100% - 16px)); max-width: calc(100% - 16px); min-width: 320px; resize: horizontal;
+  min-height: 0; overflow: auto; margin: 0 8px calc(8px + env(safe-area-inset-bottom));
   padding: 16px 24px; border-radius: 8px; background: #fff; color: #1f2328; font: 15px/1.55 system-ui, sans-serif;
 }
 #lightbox-doc pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.5 ui-monospace, monospace; }
@@ -941,7 +943,7 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
 </dialog>
 
 <dialog id="lightbox" aria-label="Attachment">
-  <div class="lightbox-bar"><button type="button" id="lightbox-prev" aria-label="Previous file">‹</button><span id="lightbox-name" dir="auto"></span><span id="lightbox-count"></span><button type="button" id="lightbox-next" aria-label="Next file">›</button><a id="lightbox-open" download>Download</a><button type="button" id="lightbox-close">Close</button></div>
+  <div class="lightbox-bar"><button type="button" id="lightbox-prev" aria-label="Previous file">‹</button><span id="lightbox-name" dir="auto"></span><span id="lightbox-count"></span><button type="button" id="lightbox-narrower" aria-label="Narrower" title="Narrower">−</button><button type="button" id="lightbox-wider" aria-label="Wider" title="Wider">+</button><button type="button" id="lightbox-next" aria-label="Next file">›</button><a id="lightbox-open" download>Download</a><button type="button" id="lightbox-close">Close</button></div>
   <img id="lightbox-img" alt="">
   <div id="lightbox-doc" hidden></div>
 </dialog>
@@ -2058,6 +2060,7 @@ async function showPreview() {
   $('#lightbox-name').textContent = f.name;
   $('#lightbox-count').textContent = gallery.length > 1 ? `${galleryAt + 1} of ${gallery.length}` : '';
   $('#lightbox-prev').hidden = $('#lightbox-next').hidden = gallery.length < 2;
+  $('#lightbox-narrower').hidden = $('#lightbox-wider').hidden = !!f.image;
   $('#lightbox-open').href = f.url;
   $('#lightbox-open').download = f.name;
   if (f.image) {
@@ -2113,6 +2116,19 @@ function csvTable(text, sep) {
   wrap.append(table);
   return wrap;
 }
+// The text preview's width: dragged at its corner or set with − and +, kept on this browser (the owner, #148)
+function setPreviewWidth(px) {
+  const w = Math.max(320, Math.min(innerWidth - 16, Math.round(px)));
+  $('#lightbox-doc').style.width = w + 'px';
+  store.set('td-preview-w', String(w));
+}
+{ const kept = Number(store.get('td-preview-w')); if (kept) $('#lightbox-doc').style.width = Math.min(innerWidth - 16, kept) + 'px'; }
+$('#lightbox-narrower').addEventListener('click', () => setPreviewWidth($('#lightbox-doc').offsetWidth - 160));
+$('#lightbox-wider').addEventListener('click', () => setPreviewWidth($('#lightbox-doc').offsetWidth + 160));
+$('#lightbox-doc').addEventListener('mouseup', () => {
+  const w = $('#lightbox-doc').offsetWidth;
+  if (String(w) !== store.get('td-preview-w')) setPreviewWidth(w);
+});
 $('#lightbox-close').addEventListener('click', () => $('#lightbox').close());
 $('#lightbox-img').addEventListener('click', () => $('#lightbox').close());
 $('#lightbox-prev').addEventListener('click', () => stepPreview(-1));
