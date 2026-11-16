@@ -1677,11 +1677,17 @@ def main():
     global desk, page, version
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     page = (ROOT / "index.html").read_bytes()
-    version = hashlib.sha256(page + b"".join((ROOT / "vendor" / n).read_bytes() for n in ("marked.min.js", "purify.min.js"))).hexdigest()[:12]
+    scripts = ("marked.min.js", "purify.min.js", "highlight.min.js")
+    styles = ("hljs-light.min.css", "hljs-dark.min.css")
+    version = hashlib.sha256(page + b"".join((ROOT / "vendor" / n).read_bytes() for n in scripts + styles)).hexdigest()[:12]
     page = page.replace(b"__PAGE_VERSION__", version.encode(), 1)
-    # Markdown in tickets: marked and DOMPurify (pinned, in vendor/), inlined so the page needs no other source
+    # Markdown in tickets: marked and DOMPurify; code colours: highlight.js (11.11.1) with GitHub's light and dark
+    # styles, each for its colour scheme (#148). All pinned in vendor/ and inlined, so the page needs no other source
     vendor = b"".join(b"<script>" + (ROOT / "vendor" / name).read_bytes().replace(b"</script", b"<\\/script") + b"</script>"
-                      for name in ("marked.min.js", "purify.min.js"))
+                      for name in scripts)
+    light, dark = ((ROOT / "vendor" / name).read_bytes().replace(b"</style", b"<\\/style") for name in styles)
+    vendor += (b"<style>@media (prefers-color-scheme: light) {" + light + b"}"
+               b"@media (prefers-color-scheme: dark) {" + dark + b"}</style>")
     page = page.replace(b"<!--VENDOR-->", vendor, 1)
     desk = Desk(DATA / "desk.sqlite3")
     desk.sweep_pending()
