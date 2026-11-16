@@ -2506,14 +2506,18 @@ function drawStub(el, t) {
 function drawThread(el, t) {
   drawStub(el, t);
   const thread = el.querySelector('.thread');
-  const notes = t.comments.map(c => {
+  // A ticket a person opened: its first comment is their message (it is what reaches the agent's inbox). Not shown
+  // twice (the owner, #146): once rewritten, the message is in the Original box, so only its files stay in the chat;
+  // an empty message with no files is not shown at all
+  const opening = t.openedBy && t.comments[0]?.author === 'owner' ? t.comments[0] : null;
+  const notes = t.comments.filter(c => !(c === opening && !c.files?.length && (t.original || !c.text?.trim()))).map(c => {
     const note = mk('div', `note ${c.author}`);
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
     const meta = mk('div', 'note-meta');
     if (c.author === 'owner') meta.append(writer(c), ` ${fmtTime(c.createdAt)}${status}`);
     else meta.append(agentWriter(t.from), ` ${fmtTime(c.createdAt)}`);
     note.append(meta);
-    if (c.text) note.append(md(c.text, 'note-text'));
+    if (c.text && !(c === opening && t.original)) note.append(md(c.text, 'note-text'));
     if (c.files?.length) note.append(attachments(c.files));
     return note;
   });
