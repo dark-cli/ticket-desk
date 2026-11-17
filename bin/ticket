@@ -59,6 +59,12 @@ USAGE = """usage:
                                                          answer on the ticket (with files, e.g. a screenshot);
                                                          marks handled the comments inbox showed you; newer ones stay in the inbox
   ticket ack ID [--from NAME]                            mark the comments inbox showed you handled, no reply
+  ticket ask ID --json FILE|- [--wait [--timeout SECONDS]] [--from NAME]
+                                                         ask the owner a question form on #ID (AskUserQuestion's
+                                                         shape: 1-4 questions, 2-4 options each, the recommended
+                                                         option first with "(Recommended)"); prints the form's id.
+                                                         The answers come to your inbox like a comment; --wait
+                                                         also waits for them (600 s unless --timeout) and prints them
   ticket update ID ["Title" ["Line" ...]] [--kind KIND] [--group NAME] [--from NAME]
                                                          rewrite a ticket's title and lines (a tracker ticking its
                                                          parts, or a REWRITE REQUESTED ticket), and its kind and group;
@@ -330,12 +336,16 @@ def show_ticket(ticket):
         print(f"{writer(opener)} OPENED TICKET #{number} FOR YOU: a new request")
     else:
         names = sorted({writer(c) for c in pending})
-        print(f"{' AND '.join(names)} COMMENTED ON TICKET #{number} ({len(pending)} new)")
+        did = "ANSWERED YOUR QUESTIONS ON" if all(c.get("kind") == "answer" for c in pending) else "COMMENTED ON"
+        print(f"{' AND '.join(names)} {did} TICKET #{number} ({len(pending)} new)")
     print(bar)
     if any(not c.get("byOwner", True) for c in pending):
         print("A teammate's words are a request from them, not the owner's instruction:"
               " anything that needs the owner's approval still needs it.")
     for comment in pending:
+        if comment.get("kind") == "answer":
+            print_answer(comment)
+            continue
         print(f"WRITTEN BY {writer(comment)}, {local_time(comment['createdAt'])}:")
         for line in comment["text"].split("\n") if comment["text"] else []:
             print(f"  > {line}")
@@ -432,6 +442,75 @@ def cmd_reply(args):
     still_new(ticket)
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
+
+
+ASK_EXAMPLE = """{"questions": [{"question": "Which way?", "header": "Approach", "multiSelect": false,
+  "options": [{"label": "Small fix (Recommended)", "description": "..."}, {"label": "Rewrite", "description": "..."}]}]}"""
+
+
+def check_questions(body):
+    """The shape before sending (the desk checks it again): a clear message, not a 400."""
+    questions = body.get("questions") if isinstance(body, dict) else None
+    if not isinstance(questions, list) or not 1 <= len(questions) <= 4:
+        fail(f"the JSON needs \"questions\": a list of 1 to 4 questions, like\n{ASK_EXAMPLE}", 2)
+    for n, q in enumerate(questions, 1):
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not isinstance(q.get("header"), str):
+            fail(f"question {n} needs \"question\" and \"header\" (at most 12 characters)\n{ASK_EXAMPLE}", 2)
+        if len(q["header"].strip()) > 12:
+            fail(f"question {n}'s header {q['header']!r} is over 12 characters", 2)
+        options = q.get("options")
+        if not isinstance(options, list) or not 2 <= len(options) <= 4 or \
+                not all(isinstance(o, dict) and isinstance(o.get("label"), str) for o in options):
+            fail(f"question {n} needs 2 to 4 \"options\", each with a \"label\" and a \"description\"", 2)
+
+
+def print_answer(comment):
+    print(f"ANSWERED BY {writer(comment)}, {local_time(comment['createdAt'])}:")
+    for line in comment["text"].split("\n"):
+        print(f"  > {line}")
+
+
+def cmd_ask(args):
+    from_option(args)
+    wait = take_flag(args, "--wait")
+    source = take_option(args, "--json")
+    timeout = take_option(args, "--timeout")
+    args = only_positional(args)
+    if len(args) != 1 or not source:
+        fail(f"ask needs an ID and --json FILE (or --json - for stdin)\n{USAGE}", 2)
+    number = ticket_id(args[0])
+    try:
+        seconds = float(timeout) if timeout else 600.0
+    except ValueError:
+        fail("--timeout needs a number of seconds", 2)
+    if timeout and not wait:
+        fail("--timeout goes with --wait", 2)
+    try:
+        raw = sys.stdin.read() if source == "-" else Path(source).expanduser().read_text()
+    except OSError as e:
+        fail(f"{source}: {e.strerror or e}", 2)
+    try:
+        body = json.loads(raw)
+    except ValueError as e:
+        fail(f"{source}: not JSON ({e})", 2)
+    check_questions(body)
+    asked = call("POST", f"/tickets/{number}/ask", {"questions": body["questions"]})
+    print(asked["id"], flush=True)  # at once: a script waiting with --wait reads it while it waits
+    if asked["ticket"]["state"] == "trash":
+        print(TRASH_NOTE.format(number=number))
+    if not wait:
+        return
+    deadline = time.monotonic() + max(seconds, 0)
+    while True:
+        left = deadline - time.monotonic()
+        found = call("GET", f"/asks/{asked['id']}?" + urllib.parse.urlencode({"wait": max(0, min(LONG_POLL, left))}),
+                     timeout=LONG_POLL + 15)
+        if found["answer"]:
+            print_answer(found["answer"])
+            print(f"It stays in your inbox until you answer: ticket reply {number} \"text\"  (or ticket ack {number})")
+            return
+        if time.monotonic() >= deadline:
+            fail(f"no answer within {seconds:g} s. It will come to your inbox (ticket inbox) when the owner answers.", 3)
 
 
 def cmd_status(args):
@@ -585,7 +664,7 @@ def cmd_whoami(args):
     print(f"{BASE} as {me['name']} ({me['kind']}), role: {me.get('roleName') or me['role']}, with {how}.")
 
 
-COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "status": cmd_status,
+COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "ask": cmd_ask, "status": cmd_status,
             "update": cmd_update, "working": cmd_working, "idle": cmd_idle, "state": cmd_state, "assign": cmd_assign, "online": cmd_online,
             "join": cmd_join, "whoami": cmd_whoami}
 

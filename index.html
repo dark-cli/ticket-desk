@@ -211,6 +211,46 @@ body:not(.agents-open) #agents-col { display: none; }
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .sender .writer { font-weight: 700; color: var(--ink); }
+/* A question form (#155): an agent's questions (ticket ask), answered here once; on the paper, like the text box */
+.ask-form { color-scheme: light; display: grid; gap: 10px; margin-top: 6px; padding: 12px; border: 1px solid #c9c5bb; border-radius: 10px; background: #fff; font: 13px/1.4 var(--ui); color: var(--ink); }
+.ask-q { display: grid; gap: 6px; }
+.ask-form.answered .ask-q + .ask-q { padding-top: 10px; border-top: 1px dashed #c9c5bb; }
+.ask-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-dot { min-width: 32px; min-height: 32px; padding: 0 8px; border-radius: 999px; border-color: #c9c5bb; color: var(--faded); font: 650 12px/1 var(--ui); }
+.ask-dot.done { border-color: var(--ink); color: var(--ink); }
+.ask-dot.current { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.ask-dot:hover:not(.current):not(:disabled) { background: #f3f1ea; }
+.ask-pos { font-size: 11px; color: var(--faded); font-weight: 650; }
+.ask-foot .spacer { flex: 1; }
+.ask-prev, .ask-next { min-height: 40px; padding: 0 14px; border-radius: 8px; border-color: #b9b6ad; color: var(--ink); background: transparent; }
+.ask-prev:hover, .ask-next:hover:not(:disabled) { background: #f3f1ea; }
+.ask-next:not(:disabled) { background: var(--ink); color: var(--paper); border-color: var(--ink); font-weight: 650; }
+.ask-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ask-chip { padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--paper); font: 700 11px/20px var(--ui); letter-spacing: .03em; overflow-wrap: anywhere; }
+.ask-hint { font-size: 11px; color: var(--faded); }
+.ask-question { font-weight: 650; white-space: normal; }
+.ask-opt {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; min-height: 44px; padding: 9px 10px;
+  border: 1px solid #dedad0; border-radius: 8px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.ask-opt:hover { background: #f6f4ee; }
+.ask-opt.picked { border-color: var(--ink); background: #f3f1ea; box-shadow: inset 0 0 0 1px var(--ink); }
+.ask-opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); cursor: inherit; }
+.ask-label { font-weight: 600; overflow-wrap: anywhere; }
+.ask-desc { margin-top: 2px; font-size: 12px; color: var(--faded); white-space: normal; }
+.ask-other-text {
+  width: 100%; min-height: 40px; resize: vertical; padding: 8px 10px; border: 1px solid #b9b6ad; border-radius: 8px;
+  background: #fff; color: var(--ink); font: 14px/1.4 var(--ui); user-select: text; -webkit-user-select: text;
+}
+.ask-given { padding: 4px 10px; border-inline-start: 3px solid var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ask-status { font-size: 11px; color: var(--faded); display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ask-form button[type="submit"] { min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--ink); color: var(--paper); font-weight: 650; }
+.ask-form button[type="submit"]:disabled { opacity: .35; }
+.ask-form.answered .ask-opt { cursor: default; }
+.ask-form.answered .ask-opt:hover { background: transparent; }
+.ask-form.answered .ask-opt.picked:hover { background: #f3f1ea; }
+.ask-form.answered .ask-opt:not(.picked) { opacity: .5; }
 .composer { margin-top: 12px; display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 6px; }
 .composer textarea, .composer .pending-files { grid-column: 1 / -1; }
 .composer .clip { grid-column: 1; }
@@ -512,6 +552,16 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   .ticket.expanded .composer button[type="submit"]:disabled { opacity: .35; }
   #new-form .clip { width: 48px; min-width: 48px; min-height: 48px; }
   .composer .more { display: none; }
+  .ticket.expanded .ask-form { gap: 12px; font-size: 14px; }
+  .ticket.expanded .ask-opt { min-height: 52px; padding: 12px; }
+  .ticket.expanded .ask-opt input { width: 22px; height: 22px; }
+  .ticket.expanded .ask-desc { font-size: 13px; }
+  .ticket.expanded .ask-other-text { min-height: 48px; font-size: 16px; padding: 11px 12px; border-radius: 10px; }
+  .ticket.expanded .ask-form { padding: 14px; }
+  .ticket.expanded .ask-dot { min-width: 40px; min-height: 40px; font-size: 14px; }
+  .ticket.expanded .ask-foot { flex-wrap: nowrap; }
+  .ticket.expanded .ask-foot .spacer { display: none; }
+  .ticket.expanded .ask-foot button { flex: 1; min-height: 48px; border-radius: 10px; font-size: 15px; }
 
   /* Long press: the ticket's menu, from the bottom */
   #menu { padding: 0 0 calc(8px + env(safe-area-inset-bottom)); }
@@ -1514,7 +1564,7 @@ function build(t) {
   el.addEventListener('focusin', () => { if (!isPhone()) markRead(t.id); });
   // Desktop: a right click gives the same menu as the phone's long press
   el.addEventListener('contextmenu', e => {
-    if (isPhone() || e.target.closest('a, textarea, input, pre') || getSelection().toString()) return;
+    if (isPhone() || e.target.closest('a, textarea, input, pre, .ask-form') || getSelection().toString()) return;
     e.preventDefault();
     menuAt = { x: e.clientX, y: e.clientY };
     ticketMenu(t.id);
@@ -1531,7 +1581,7 @@ function build(t) {
     att.add([...e.dataTransfer.files]);
   });
   el.addEventListener('click', e => {
-    if (!isPhone() || e.target.closest('button, textarea, a') || Date.now() - swipedAt < 500 || Date.now() - pressedAt < 700) return;
+    if (!isPhone() || e.target.closest('button, textarea, a, .ask-form') || Date.now() - swipedAt < 500 || Date.now() - pressedAt < 700) return;
     tapTicket(e, el);
   });
   drawThread(el, t);
@@ -1589,6 +1639,7 @@ function status(t) {
   const people = t.comments.filter(c => c.author === 'owner'), last = t.comments[t.comments.length - 1];
   // What the agent said of it (ticket state): needs you, or done; a person's comment clears it
   if (t.agentState === 'needs') return 'needs';
+  if (openAsks(t).length) return 'needs'; // a question form waiting for its answers
   if (people.some(c => !c.handled)) return 'waiting';
   if (t.agentState === 'done') return 'done';
   if (t.kind === 'TRACK') return 'track'; // a tracker never asks for an answer: it shows how far it got
@@ -2176,8 +2227,8 @@ function setUnfolded(id, open) {
   play(open ? 'unfold' : 'fold');
   if (open) {
     markRead(id);
-    if (!isPhone() && canReply()) el.querySelector('textarea').focus({ preventScroll: true });
-  } else el.querySelector('textarea').blur();
+    if (!isPhone() && canReply()) el.querySelector('.composer textarea').focus({ preventScroll: true });
+  } else el.querySelector('.composer textarea').blur();
 }
 function setFolded(id, fold) {
   if (fold) folded.add(id); else folded.delete(id);
@@ -2537,7 +2588,7 @@ function clickTicket(ev, el) {
   // (not in the text box, a link, a button or code, and not when you just selected text)
   const id = Number(el.dataset.id);
   if (el.classList.contains('stub')) { setUnfolded(id, true); return; }
-  if (ev.target.closest?.('.composer, a, button, pre, .thumb, .file-chip, .original-box, select, input') || String(getSelection()).trim()) return;
+  if (ev.target.closest?.('.composer, a, button, pre, .thumb, .file-chip, .original-box, select, input, .ask-form') || String(getSelection()).trim()) return;
   setUnfolded(id, false);
 }
 function clickOnly(e, el) {
@@ -2636,13 +2687,20 @@ function drawThread(el, t) {
   // twice (the owner, #146): once rewritten, the message is in the Original box, so only its files stay in the chat;
   // an empty message with no files is not shown at all
   const opening = t.openedBy && t.comments[0]?.author === 'owner' ? t.comments[0] : null;
-  const notes = t.comments.filter(c => !(c === opening && !c.files?.length && (t.original || !c.text?.trim()))).map(c => {
+  // A question form's answer is drawn inside its form, not again as a comment
+  const asks = new Set(t.comments.filter(c => c.kind === 'ask').map(c => c.id));
+  // The thread is drawn again on every update: whatever box was being typed in keeps its focus and caret
+  const focused = thread.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = focused?.dataset.focusKey, caret = focused && 'selectionStart' in focused ? [focused.selectionStart, focused.selectionEnd] : null;
+  const notes = t.comments.filter(c => !(c === opening && !c.files?.length && (t.original || !c.text?.trim()))
+    && !(c.kind === 'answer' && asks.has(c.askId))).map(c => {
     const note = mk('div', `note ${c.author}`);
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
     const meta = mk('div', 'note-meta');
     if (c.author === 'owner') meta.append(writer(c), ` ${fmtTime(c.createdAt)}${status}`);
     else meta.append(agentWriter(t.from), ` ${fmtTime(c.createdAt)}`);
     note.append(meta);
+    if (c.kind === 'ask' && c.data?.questions) { note.classList.add('ask'); note.append(askForm(t, c)); return note; }
     if (c.text && !(c === opening && t.original)) note.append(md(c.text, 'note-text'));
     if (c.files?.length) note.append(attachments(c.files));
     return note;
@@ -2654,6 +2712,205 @@ function drawThread(el, t) {
   toggle.type = 'button';
   toggle.dataset.fold = t.id;
   thread.replaceChildren(toggle, ...notes);
+  if (focusKey) {
+    const again = [...thread.querySelectorAll('[data-focus-key]')].find(f => f.dataset.focusKey === focusKey);
+    if (again && !again.disabled) {
+      again.focus({ preventScroll: true });
+      if (caret) try { again.setSelectionRange(...caret); } catch {}
+    }
+  }
+}
+
+// ── Question forms (#155): an agent's `ticket ask`, like Claude Code's AskUserQuestion, answered here once ──
+// What has been picked and typed on a form not yet sent, by its comment id: kept while the thread is drawn again
+const askDrafts = new Map();
+const openAsks = t => t.comments.filter(c => c.kind === 'ask' && !t.comments.some(a => a.kind === 'answer' && a.askId === c.id));
+function askDraft(c) {
+  let d = askDrafts.get(c.id);
+  if (!d) {
+    d = { picks: c.data.questions.map(() => new Set()), other: c.data.questions.map(() => '') };
+    askDrafts.set(c.id, d);
+  }
+  return d;
+}
+function askForm(t, c) {
+  // One card, one question at a time (the owner: "like your questions"), Previous, Next, and Submit on the last;
+  // once answered, every question with its answers, one under another, read-only
+  const questions = c.data.questions, count = questions.length;
+  const answer = t.comments.find(a => a.kind === 'answer' && a.askId === c.id);
+  const given = answer?.data?.answers || null;
+  const locked = !!answer || !canReply();
+  const d = answer ? null : askDraft(c);
+  const form = mk('form', 'ask-form' + (answer ? ' answered' : ' stepping'));
+  form.dataset.ask = c.id;
+  const submit = mk('button', 'ask-submit', 'Submit answers');
+  submit.type = 'submit';
+  const prev = mk('button', 'ask-prev', 'Previous');
+  const next = mk('button', 'ask-next', 'Next');
+  prev.type = next.type = 'button';
+  // A question is answered when something is picked (an Other picked needs its words)
+  const done = i => !!d && d.picks[i].size > 0 && (!d.picks[i].has('other') || !!d.other[i].trim());
+  const ready = () => questions.every((q, i) => done(i));
+  const dots = mk('div', 'ask-steps');
+  dots.setAttribute('role', 'tablist');
+  const boxes = questions.map((q, qi) => {
+    const box = mk('div', 'ask-q');
+    box.setAttribute('role', 'group');
+    const head = mk('div', 'ask-head');
+    head.append(autoDir(mk('span', 'ask-chip', q.header)));
+    if (count > 1) head.append(mk('span', 'ask-pos', `${qi + 1} of ${count}`));
+    if (q.multiSelect) head.append(mk('span', 'ask-hint', 'Choose any'));
+    const text = md(q.question, 'ask-question');
+    text.id = `ask-${c.id}-${qi}`;
+    box.setAttribute('aria-labelledby', text.id);
+    box.append(head, text);
+    const type = q.multiSelect ? 'checkbox' : 'radio';
+    const rows = [];
+    let otherText = null;
+    const mark = () => { for (const [row, input] of rows) row.classList.toggle('picked', input.checked); };
+    const choice = (key, label, description) => {
+      const row = autoDir(mk('label', 'ask-opt')); // an Arabic option reads from the right, its box there too
+      const input = mk('input');
+      input.type = type;
+      input.name = `ask-${c.id}-${qi}`;
+      input.dataset.focusKey = `${c.id}:${qi}:${key}`;
+      input.checked = given ? (key === 'other' ? !!given[qi]?.other : !!given[qi]?.choices?.includes(key)) : d.picks[qi].has(key);
+      input.disabled = locked;
+      const words = mk('span', 'ask-words');
+      words.append(autoDir(mk('span', 'ask-label', label)));
+      if (description) words.append(md(description, 'ask-desc'));
+      row.append(input, words);
+      rows.push([row, input]);
+      input.addEventListener('change', () => {
+        if (!d) return;
+        if (type === 'radio') d.picks[qi].clear();
+        if (input.checked) d.picks[qi].add(key); else d.picks[qi].delete(key);
+        mark();
+        drawNav();
+        if (key === 'other' && input.checked && !d.other[qi].trim()) otherText?.focus();
+      });
+      box.append(row);
+      return input;
+    };
+    q.options.forEach((o, oi) => choice(oi, o.label, o.description));
+    const otherInput = choice('other', 'Other', '');
+    if (given) {
+      if (given[qi]?.other) box.append(autoDir(mk('div', 'ask-given', given[qi].other)));
+    } else {
+      otherText = autoDir(mk('textarea', 'ask-other-text'));
+      otherText.rows = 1;
+      otherText.placeholder = 'Other: write your own answer…';
+      otherText.setAttribute('aria-label', `Other answer to ${q.header}`);
+      otherText.dataset.focusKey = `${c.id}:${qi}:other-text`;
+      otherText.value = d.other[qi];
+      otherText.disabled = locked;
+      otherText.addEventListener('input', () => {
+        d.other[qi] = otherText.value;
+        // Typing an answer of your own picks Other (for a single choice, in place of the option picked)
+        if (otherText.value.trim() && !otherInput.checked) {
+          otherInput.checked = true;
+          if (type === 'radio') d.picks[qi].clear();
+          d.picks[qi].add('other');
+          mark();
+        }
+        drawNav();
+      });
+      otherText.addEventListener('keydown', e => e.stopPropagation()); // Enter, arrows and Escape stay in the box
+      box.append(otherText);
+    }
+    mark();
+    return box;
+  });
+  const foot = mk('div', 'ask-foot');
+  function go(i) {
+    if (!d || i < 0 || i >= count || (i > d.step && !questions.slice(0, i).every((q, k) => done(k)))) return;
+    d.step = i;
+    drawNav();
+    const first = boxes[i].querySelector('input:checked') || boxes[i].querySelector('input');
+    first?.focus({ preventScroll: true });
+  }
+  function drawNav() {
+    if (!d) return;
+    boxes.forEach((b, i) => { b.hidden = i !== d.step; });
+    [...dots.children].forEach((dot, i) => {
+      dot.classList.toggle('current', i === d.step);
+      dot.classList.toggle('done', done(i));
+      dot.setAttribute('aria-selected', String(i === d.step));
+      // A later question opens once the ones before it are answered
+      dot.disabled = i > d.step && !questions.slice(0, i).every((q, k) => done(k));
+    });
+    prev.hidden = d.step === 0;
+    const last = d.step === count - 1;
+    next.hidden = last;
+    next.disabled = !done(d.step);
+    submit.hidden = !last;
+    submit.disabled = !ready();
+  }
+  if (answer) {
+    const st = mk('span', 'ask-status');
+    st.append('Answered by ', writer(answer), ` · ${fmtShort(answer.createdAt)} · ${answer.handled ? 'read by the agent' : 'waiting for the agent'}`);
+    foot.append(st);
+    form.append(...boxes, foot);
+  } else if (locked) {
+    foot.append(mk('span', 'ask-status', 'Waiting for an answer'));
+    form.append(...boxes, foot);
+  } else {
+    if (d.step === undefined) d.step = 0;
+    if (count > 1) {
+      questions.forEach((q, i) => {
+        const dot = mk('button', 'ask-dot');
+        dot.type = 'button';
+        dot.setAttribute('role', 'tab');
+        dot.setAttribute('aria-label', `Question ${i + 1}: ${q.header}`);
+        dot.title = q.header;
+        dot.append(mk('span', '', String(i + 1)));
+        dot.addEventListener('click', e => { e.stopPropagation(); go(i); });
+        dots.append(dot);
+      });
+    }
+    prev.addEventListener('click', e => { e.stopPropagation(); go(d.step - 1); });
+    next.addEventListener('click', e => { e.stopPropagation(); go(d.step + 1); });
+    foot.append(prev, mk('span', 'spacer'), next, submit);
+    form.append(...(count > 1 ? [dots] : []), ...boxes, foot);
+    drawNav();
+    // Keyboard: ← and → move between questions (Next only once this one is answered); Enter picks the focused option
+    form.addEventListener('keydown', e => {
+      if (e.target.matches('textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+      const forward = getComputedStyle(form).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const back = forward === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
+      if (e.key === forward || e.key === back) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === back) go(d.step - 1); else if (done(d.step)) go(d.step + 1);
+      } else if (e.key === 'Enter' && e.target.matches('input')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.target.type === 'checkbox' || !e.target.checked) e.target.click();
+      }
+    });
+  }
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!d || !ready() || submit.dataset.busy) return;
+    submit.dataset.busy = '1';
+    submit.disabled = true;
+    submit.textContent = 'Sending…';
+    const answers = questions.map((q, i) => ({
+      choices: [...d.picks[i]].filter(k => k !== 'other').sort((a, b) => a - b),
+      other: d.picks[i].has('other') ? d.other[i].trim() : null,
+    }));
+    try {
+      const sent = await send('POST', `/api/tickets/${t.id}/asks/${c.id}/answer`, { answers });
+      askDrafts.delete(c.id);
+      play('send');
+      apply(sent);
+    } catch {
+      delete submit.dataset.busy;
+      submit.textContent = 'Submit answers';
+      submit.disabled = !ready();
+    }
+  });
+  return form;
 }
 // Delegated, so it also works in the phone's copy of a ticket
 document.addEventListener('click', e => {
@@ -2684,7 +2941,7 @@ function closeOthers(except) {
   return; // an open ticket keeps its text box (desktop); a phone's unfolded ticket folds by a tap on it
   for (const el of els.values()) {
     if (el === except || !el.classList.contains('open')) continue;
-    if (!el.querySelector('textarea').value.trim() && !el.querySelector('.pending')) closeComposer(el);
+    if (!el.querySelector('.composer textarea').value.trim() && !el.querySelector('.pending')) closeComposer(el);
   }
 }
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.ticket')) closeOthers(null); });
@@ -3008,7 +3265,7 @@ drawView();
 
 // ── Dragging tickets (desktop only) ──────────────────────────────────
 function beginDrag(e, el) {
-  if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre')) return;
+  if (isPhone() || e.button !== 0 || e.target.closest('button, textarea, a, pre, .ask-form')) return;
   if (!canManage(tickets.get(Number(el.dataset.id)) || {})) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
   if (el.classList.contains('open') && e.target.closest('.body, .thread, .composer, .original-box')) { if (!e.target.closest('.composer')) clickOnly(e, el); return; }
   if (e.pointerType === 'touch' && !e.target.closest('.head, .stub-top')) return;
@@ -3092,7 +3349,7 @@ function overBin(ev) {
 // sideways moves to us. A move that starts vertical is left alone entirely.
 let swipedAt = 0;
 function beginSwipe(e, el) {
-  if (!isPhone() || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button, a, textarea, pre')) return;
+  if (!isPhone() || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button, a, textarea, pre, .ask-form')) return;
   if (!el.parentElement || (el.parentElement !== tray && el.parentElement !== plane)) return;
   const id = Number(el.dataset.id), t = tickets.get(id);
   if (!t) return;
@@ -3175,7 +3432,7 @@ function morph(el, change) {
 function fold(el) {
   el.classList.remove('expanded');
   el.querySelector('.composer').hidden = true;
-  el.querySelector('textarea').blur();
+  el.querySelector('.composer textarea').blur();
 }
 function setExpanded(id) {
   const el = els.get(id);
@@ -3193,7 +3450,7 @@ function setExpanded(id) {
   morph(el, () => {
     el.classList.add('expanded');
     el.querySelector('.composer').hidden = false;
-    fitArea(el.querySelector('textarea'));
+    fitArea(el.querySelector('.composer textarea'));
   });
   markRead(id);
   // Only if its top is out of sight: bring it gently under the header
@@ -3237,7 +3494,7 @@ function tapTicket(e, el) {
   const id = Number(el.dataset.id);
   if (el.classList.contains('expanded')) {
     // Reading, writing, links and the chat's own button don't fold it; the rest of the receipt does
-    if (e.target.closest('.composer, a, button, pre')) return;
+    if (e.target.closest('.composer, a, button, pre, .ask-form')) return;
     collapse(id);
   } else setExpanded(id);
 }
@@ -3286,7 +3543,7 @@ if (window.visualViewport) {
 const LONG_PRESS_MS = 450;
 let pressedAt = 0; // a long press's own click must not also unfold the ticket
 function beginLongPress(e, target, open) {
-  if (!isPhone() || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button, a, textarea, input')) return;
+  if (!isPhone() || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button, a, textarea, input, .ask-form')) return;
   const x0 = e.clientX, y0 = e.clientY;
   const stop = () => {
     clearTimeout(timer);
@@ -3596,7 +3853,8 @@ function setLive(live, why) {
   $('#dot').title = live ? 'Connected: tickets arrive as they print' : why;
 }
 const PAGE_VERSION = '__PAGE_VERSION__';
-const writing = () => [...document.querySelectorAll('textarea, #new-ticket-title')].some(f => f.value.trim()) || $('#new-ticket').open || !!document.querySelector('.pending');
+const writing = () => [...document.querySelectorAll('textarea, #new-ticket-title')].some(f => f.value.trim()) || $('#new-ticket').open || !!document.querySelector('.pending')
+  || [...askDrafts.values()].some(d => d.picks.some(p => p.size));
 function connect() {
   clearTimeout(retry);
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);

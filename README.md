@@ -33,6 +33,9 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
     ticket online                                              # who is online, what they are working on
     ticket join URL --name NAME [--note "why"]                 # ask a desk to let this machine in
     ticket whoami                                              # which desk, as whom, with what role
+    ticket ask ID --json FILE|- [--wait [--timeout S]]         # a question form on the ticket; prints its id
+
+**Question forms** (`ticket ask`, #155): the desk's AskUserQuestion, so agents can ask the owner when he is away from the PC. The JSON is AskUserQuestion's shape, `{"questions": [{"question", "header" (at most 12 characters), "multiSelect", "options": [{"label", "description"}]}]}`, 1 to 4 questions with 2 to 4 options each, the recommended option first with "(Recommended)" in its label; the desk checks the shape. It is an agent comment of kind `ask`; the page draws it as one card, one question at a time (header chip, "1 of 3", step dots, Previous, Next, Submit answers on the last; ← → and Enter work), each with its options as radio buttons or checkboxes and an Other box. Submitted once, it becomes an owner comment of kind `answer` linked to the ask (`POST /api/tickets/ID/asks/ASK/answer`), so it reaches `ticket inbox` and `--peek` like any comment, one line per question (`1. [Header] Question → Label`, or `Other: …`); the card then shows every answer read-only, with who answered and when. `--wait` long-polls `GET /api/agent/asks/ASK` until the answer or the timeout (600 s; exit 3).
 
 `inbox --from NAME` keeps to tickets printed with that `--from` name or assigned to `agent:NAME`; a ticket newly assigned to an agent reaches its inbox too. The command exits non-zero with a clear message if the server isn't running.
 

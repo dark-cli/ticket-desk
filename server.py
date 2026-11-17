@@ -256,11 +256,16 @@ class Desk:
                                     ("tickets", "assign_pending", "INTEGER NOT NULL DEFAULT 0"), ("comments", "agent_id", "INTEGER"),
                                     ("tickets", "pos", "REAL"), ("tickets", "rewrite_for", "TEXT"),
                                     ("tickets", "original", "TEXT"), ("tickets", "agent_state", "TEXT"),
-                                    ("tickets", "agent_state_by", "TEXT"), ("tickets", "agent_state_at", "TEXT")):
+                                    ("tickets", "agent_state_by", "TEXT"), ("tickets", "agent_state_at", "TEXT"),
+                                    # A question form (#155): an agent's comment of kind 'ask' holds its questions in
+                                    # data; the owner's 'answer' holds the answers and points at its ask (ask_id)
+                                    ("comments", "kind", "TEXT"), ("comments", "data", "TEXT"), ("comments", "ask_id", "INTEGER")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.db.execute("UPDATE tickets SET kind = 'REPORT' WHERE kind = 'DONE'")  # the report's old name
+        # One answer per ask, even if two pages submit at once
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS comments_one_answer ON comments(ask_id) WHERE ask_id IS NOT NULL")
         self.db.commit()
 
     @staticmethod
@@ -279,6 +284,7 @@ class Desk:
         return [
             {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"]),
              "files": files.get(c["id"], []),
+             **({"kind": c["kind"], "data": json.loads(c["data"]) if c["data"] else None, "askId": c["ask_id"]} if c["kind"] else {}),
              **(self._who(c["person"]) if c["author"] == "owner" else {"agentName": self._agent_name(c["agent_id"])})}
             for c in rows
         ]
@@ -631,6 +637,54 @@ class Desk:
                 (ticket_id, text, now(), who.id if who and who.kind == "agent" else None),
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
+        return self.get(ticket_id)
+
+    # ── Question forms (#155): an agent asks (like AskUserQuestion), a person answers once from the page ──
+    def ask(self, ticket_id, body, who=None):
+        """An agent's question set on a ticket: a comment of kind 'ask'. Answers its comment id."""
+        self.get(ticket_id)
+        questions = clean_questions(body.get("questions"))
+        with self.db:
+            cur = self.db.execute(
+                "INSERT INTO comments (ticket_id, author, text, created_at, handled, agent_id, kind, data)"
+                " VALUES (?,'agent',?,?,1,?,'ask',?)",
+                (ticket_id, ask_text(questions), now(), who.id if who and who.kind == "agent" else None,
+                 json.dumps({"questions": questions}, ensure_ascii=False)),
+            )
+        return cur.lastrowid
+
+    def _ask_row(self, ask_id):
+        row = self.db.execute("SELECT * FROM comments WHERE id = ? AND kind = 'ask'", (ask_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"no question form {ask_id}")
+        return row
+
+    def answer_of(self, ask_id):
+        """An ask's ticket and its answer as the thread shows it (None while it waits)."""
+        ask = self._ask_row(ask_id)
+        row = self.db.execute("SELECT id FROM comments WHERE ask_id = ?", (ask_id,)).fetchone()
+        if row is None:
+            return ask["ticket_id"], None
+        return ask["ticket_id"], next(c for c in self._comments(ask["ticket_id"]) if c["id"] == row["id"])
+
+    def answer(self, ticket_id, ask_id, body, person=None):
+        """A person answers a question form, once: an owner comment of kind 'answer' (it reaches the agent's inbox
+        like any comment), its text readable, its data the answers."""
+        ask = self._ask_row(ask_id)
+        if ask["ticket_id"] != ticket_id:
+            raise NotFound(f"no question form {ask_id} on ticket #{ticket_id}")
+        if self.db.execute("SELECT 1 FROM comments WHERE ask_id = ?", (ask_id,)).fetchone():
+            raise BadRequest("these questions are already answered: write a comment to change an answer")
+        questions = json.loads(ask["data"])["questions"]
+        answers = clean_answers(body.get("answers"), questions)
+        with self.db:
+            self.db.execute(
+                "INSERT INTO comments (ticket_id, author, text, created_at, person, kind, data, ask_id)"
+                " VALUES (?,'owner',?,?,?,'answer',?,?)",
+                (ticket_id, answer_text(ask_id, answers), now(), person,
+                 json.dumps({"answers": answers}, ensure_ascii=False), ask_id),
+            )
+            self.db.execute("UPDATE tickets SET agent_state = NULL WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
 
     def inbox(self, sender=None, who=None):
@@ -1206,6 +1260,93 @@ async def guard(request, handler):
         return json_response({"error": str(e)}, 403)
 
 
+MAX_QUESTIONS, MIN_OPTIONS, MAX_OPTIONS, HEADER_MAX = 4, 2, 4, 12
+
+
+def clean_questions(raw):
+    """A question set in AskUserQuestion's shape: 1-4 questions, each a header (at most 12 signs), the question,
+    multiSelect, and 2-4 options with a label and a description. Answers it cleaned."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_QUESTIONS:
+        raise BadRequest(f"questions must be a list of 1 to {MAX_QUESTIONS} questions")
+    out = []
+    for n, q in enumerate(raw, 1):
+        if not isinstance(q, dict):
+            raise BadRequest(f"question {n} must be an object")
+        question = clean_text(q.get("question"), f"question {n}'s question")[:4000]
+        header = clean_text(q.get("header"), f"question {n}'s header")
+        if len(header) > HEADER_MAX or "\n" in header:
+            raise BadRequest(f"question {n}'s header must be one line of at most {HEADER_MAX} characters")
+        multi = q.get("multiSelect", False)
+        if not isinstance(multi, bool):
+            raise BadRequest(f"question {n}'s multiSelect must be true or false")
+        options = q.get("options")
+        if not isinstance(options, list) or not MIN_OPTIONS <= len(options) <= MAX_OPTIONS:
+            raise BadRequest(f"question {n} must have {MIN_OPTIONS} to {MAX_OPTIONS} options")
+        cleaned = []
+        for m, o in enumerate(options, 1):
+            if not isinstance(o, dict):
+                raise BadRequest(f"question {n}, option {m} must be an object")
+            label = clean_text(o.get("label"), f"question {n}, option {m}'s label")
+            if len(label) > 200 or "\n" in label:
+                raise BadRequest(f"question {n}, option {m}'s label must be one line of at most 200 characters")
+            cleaned.append({"label": label,
+                            "description": clean_text(o.get("description"), "description", empty_ok=True)[:2000]})
+        if len({o["label"] for o in cleaned}) != len(cleaned):
+            raise BadRequest(f"question {n}'s options must have different labels")
+        out.append({"question": question, "header": header, "multiSelect": multi, "options": cleaned})
+    return out
+
+
+def one_line(text):
+    return " ".join(text.split())
+
+
+def ask_text(questions):
+    """An ask's plain text: what the CLI shows of it in a thread."""
+    lines = ["QUESTIONS (a form on the desk):"]
+    for n, q in enumerate(questions, 1):
+        lines.append(f"{n}. [{q['header']}] {one_line(q['question'])}" + (" (choose any)" if q["multiSelect"] else ""))
+        for o in q["options"]:
+            lines.append(f"   - {o['label']}" + (f": {one_line(o['description'])}" if o["description"] else ""))
+    return "\n".join(lines)
+
+
+def clean_answers(raw, questions):
+    """The page's answers: one per question, {"choices": [option indexes], "other": text or null}.
+    One choice (an option or Other) for a single-choice question; at least one for multiSelect."""
+    if not isinstance(raw, list) or len(raw) != len(questions):
+        raise BadRequest(f"answers must be a list of {len(questions)} answers, one per question")
+    out = []
+    for n, (a, q) in enumerate(zip(raw, questions), 1):
+        if not isinstance(a, dict):
+            raise BadRequest(f"answer {n} must be an object")
+        choices = a.get("choices") or []
+        if not isinstance(choices, list) or not all(isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(q["options"])
+                                                    for i in choices) or len(set(choices)) != len(choices):
+            raise BadRequest(f"answer {n}'s choices must be the indexes of its options")
+        other = a.get("other")
+        if other is not None and not isinstance(other, str):
+            raise BadRequest(f"answer {n}'s other must be text")
+        other = (other or "").strip()[:2000] or None
+        picked = len(choices) + (1 if other else 0)
+        if picked == 0:
+            raise BadRequest(f"question {n} ({q['header']}) has no answer")
+        if not q["multiSelect"] and picked > 1:
+            raise BadRequest(f"question {n} ({q['header']}) takes one answer")
+        out.append({"header": q["header"], "question": q["question"], "choices": sorted(choices),
+                    "labels": [q["options"][i]["label"] for i in sorted(choices)], "other": other})
+    return out
+
+
+def answer_text(ask_id, answers):
+    """An answer's plain text, one line per question: what the agent reads in its inbox."""
+    lines = [f"ANSWERS to ask #{ask_id}:"]
+    for n, a in enumerate(answers, 1):
+        picked = a["labels"] + ([f"Other: {one_line(a['other'])}"] if a["other"] else [])
+        lines.append(f"{n}. [{a['header']}] {one_line(a['question'])} → {'; '.join(picked)}")
+    return "\n".join(lines)
+
+
 def seen_up_to(body):
     """The newest owner comment the agent was shown (`upTo`, a comment id); none: every comment, as before"""
     up_to = body.get("upTo")
@@ -1384,6 +1525,46 @@ async def reply(request):
     ticket = desk.reply(ticket_id(request), await read_json(request), who(request))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
+
+
+async def ask(request):
+    """An agent asks the owner a question set on a ticket (ticket ask)."""
+    who(request).need("reply", "ask questions")
+    number = ticket_id(request)
+    comment_id = desk.ask(number, await read_json(request), who(request))
+    ticket = desk.get(number)
+    log.info("question form %d on #%d", comment_id, number)
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response({"id": comment_id, "ticket": ticket}, 201)
+
+
+async def answer(request):
+    """A person submits a question form's answers from the page: an owner comment that wakes the agent."""
+    who(request).need("reply", "answer questions")
+    ticket = desk.answer(ticket_id(request), int(request.match_info["ask"]), await read_json(request), request.get("person"))
+    hub.comment_arrived()
+    await hub.publish({"type": "update", "ticket": ticket})
+    return json_response(ticket)
+
+
+async def ask_status(request):
+    """Whether an ask is answered ({"ticket", "answer": comment or null}); ?wait=N waits up to N s for it."""
+    try:
+        wait = min(float(request.query.get("wait", "0")), LONG_POLL_MAX)
+    except ValueError:
+        raise BadRequest("wait must be a number of seconds")
+    ask_id = int(request.match_info["ask"])
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(wait, 0)
+    number, found = desk.answer_of(ask_id)
+    while found is None and loop.time() < deadline:
+        signal = hub.comment_signal
+        try:
+            await asyncio.wait_for(signal.wait(), deadline - loop.time())
+        except TimeoutError:
+            break
+        number, found = desk.answer_of(ask_id)
+    return json_response({"ask": ask_id, "ticket": number, "answer": found})
 
 
 async def rewrite(request):
@@ -1637,6 +1818,8 @@ def make_app():
         web.post(a + r"tickets/{id:\d+}/reply", reply),
         web.post(a + r"tickets/{id:\d+}/rewrite", rewrite),
         web.post(a + r"tickets/{id:\d+}/ack", ack),
+        web.post(a + r"tickets/{id:\d+}/ask", ask),
+        web.get(a + r"asks/{ask:\d+}", ask_status),
         web.post(a + "uploads", upload),
         web.get(a + r"files/{id:\d+}", get_file),
         web.post(a + "working", working),
@@ -1667,6 +1850,7 @@ def make_app():
         web.post(r"/api/tickets/{id:\d+}/reply", reply),
         web.post(r"/api/tickets/{id:\d+}/rewrite", rewrite),
         web.post(r"/api/tickets/{id:\d+}/ack", ack),
+        web.post(r"/api/tickets/{id:\d+}/asks/{ask:\d+}/answer", answer),
         web.post("/api/uploads", upload),
         web.get(r"/api/files/{id:\d+}", get_file),
     ])
