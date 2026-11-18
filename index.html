@@ -204,7 +204,11 @@ body:not(.agents-open) #agents-resize { display: none; }
 .md pre { background: rgba(0,0,0,.06); padding: 6px 8px; border-radius: 4px; overflow-x: auto; white-space: pre; user-select: text; -webkit-user-select: text; cursor: text; }
 .md pre code { background: none; padding: 0; }
 .md blockquote { border-inline-start: 3px solid var(--faded); padding-inline-start: 8px; color: var(--faded); }
-.md table { border-collapse: collapse; } .md td, .md th { border: 1px solid #c9c5bb; padding: 1px 6px; }
+.md table { border-collapse: collapse; overflow-wrap: normal; }
+.md .table-wrap { max-width: 100%; overflow-x: auto; margin: 0 0 calc(var(--line-h, 1.4em) / 2); }
+.md .table-wrap > table { margin: 0; }
+.md pre { max-width: 100%; }
+.md img { max-width: 100%; } .md td, .md th { border: 1px solid #c9c5bb; padding: 1px 6px; }
 .md hr { border: 0; border-top: 1px dashed var(--ink); }
 .sender { margin-top: var(--line-h); font-size: 10px; line-height: 1.4; color: var(--faded); text-align: center; overflow-wrap: anywhere; }
 .ticket.open .body, .ticket.open .thread { user-select: text; -webkit-user-select: text; cursor: text; }
@@ -224,7 +228,9 @@ body:not(.agents-open) #agents-resize { display: none; }
 }
 #new-form textarea { min-height: 110px; resize: vertical; }
 #new-form .row-actions { justify-content: end; }
-.thread { margin-top: var(--line-h); padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; line-height: 1.4; }
+.thread { margin-top: var(--line-h); padding-top: 10px; border-top: 2px solid var(--ink); display: grid; gap: 9px; line-height: 1.4; grid-template-columns: minmax(0, 1fr); }
+/* #174: a note never grows past the ticket's edge; a wide table or code block scrolls in its own box */
+.thread > * { min-width: 0; }
 .note-meta { font-size: 10px; letter-spacing: .05em; color: var(--faded); font-weight: 700; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.agent { padding-inline-start: 9px; border-inline-start: 3px solid var(--ink); }
@@ -843,6 +849,7 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 #assign-list button[aria-current="true"] { background: var(--panel); font-weight: 650; }
 #assign-list .avatar { width: 24px; height: 24px; font-size: 10px; }
 .assignee-tag { display: inline-flex; align-items: center; gap: 4px; font: 600 11px/18px var(--ui); color: var(--faded); white-space: nowrap; max-width: 16ch; overflow: hidden; }
+.assignee-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .assignee-tag .avatar { width: 16px; height: 16px; font-size: 7px; }
 .assignee-tag .agent-avatar svg { width: 10px; height: 7px; }
 .ticket.mine-to-do .paper { box-shadow: inset 5px 0 0 var(--kind, transparent), inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -1544,6 +1551,8 @@ function md(text, cls) {
   if (!window.marked || !window.DOMPurify) { box.textContent = text; box.style.whiteSpace = 'pre-wrap'; return box; }
   box.innerHTML = DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true }));
   for (const a of box.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  // A wide table scrolls in its own box, never past the ticket's edge (#174)
+  for (const t of box.querySelectorAll('table')) { const w = mk('div', 'table-wrap'); t.replaceWith(w); w.append(t); }
   // Code blocks in colour (#148): their language when named (```json), else highlight.js's best guess
   if (window.hljs) for (const c of box.querySelectorAll('pre code')) hljs.highlightElement(c);
   return box;
