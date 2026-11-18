@@ -1689,9 +1689,9 @@ function tools(t) {
   box.append(del, more);
   return box;
 }
-// The buttons under a ticket, by where it is (drawn again only when it moves): only the trash's Restore and Delete for good
+// The buttons under a ticket, by where it is (drawn again only when it moves): Trash (#172), or the trash's Restore and Delete for good
 function drawActions(el, t) {
-  const key = `${t.state}:${canManage(t)}:${canReply()}`;
+  const key = `${t.state}:${canManage(t)}:${canReply()}:${isPhone()}`;
   if (el.dataset.drawn === key) return;
   el.dataset.drawn = key;
   const list = [];
@@ -1703,10 +1703,11 @@ function drawActions(el, t) {
       setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
     }, 'danger');
     if (canManage(t)) list.push(button('Restore', () => restore(t.id)), forGood);
-  }
-  // Keep on desk and Comment are gone (#163): drag it, or ⋮ → Move to desk; the text box is already open
+  } else if (canManage(t)) list.push(button('Trash', () => toTrash(t.id)));
+  // Trash is under the ticket again (#172); Keep on desk and Comment stay gone (#163): drag it, or ⋮ → Move to desk
   el.querySelector('.actions').replaceChildren(...list);
-  el.querySelector('.trash-tool').hidden = t.state === 'trash' || !canManage(t);
+  // On a computer the Trash button under the ticket does it (#172); a phone has no row under it, so keeps the header's icon
+  el.querySelector('.trash-tool').hidden = !isPhone() || t.state === 'trash' || !canManage(t);
   el.querySelector('.more-tool').hidden = t.state === 'trash' && !canManage(t);
   drawFold(el, t.id);
 }
@@ -2400,7 +2401,7 @@ function setUnfolded(id, open, opts = {}) {
   store.set('td-unfolded', JSON.stringify([...unfolded]));
   const el = els.get(id);
   if (!el) return Promise.resolve();
-  // Unfolded: the list goes smoothly to the ticket's end (its newest comment and the text box);
+  // Unfolded: the list stays where it is (#172, it no longer glides to the ticket's end);
   // folded again: back exactly where you were before it unfolded (#163)
   const box = opts.scroll === false ? null : scrollBoxOf(el);
   if (open && box) scrollBack.set(id, { box, top: box.scrollTop });
@@ -2411,7 +2412,6 @@ function setUnfolded(id, open, opts = {}) {
   if (open) {
     markRead(id);
     if (!isPhone() && canReply()) el.querySelector('.composer textarea').focus({ preventScroll: true });
-    if (box) done.then(() => showEnd(el, box));
   }
   return done;
 }
@@ -2426,19 +2426,6 @@ function scrollBoxOf(el) {
     if (oy === 'auto' || oy === 'scroll') return n;
   }
   return null;
-}
-function showEnd(el, box) {
-  // Only as far as needed: the ticket's end just above the list's bottom (the phone's tabs)
-  if (!el.isConnected || scrollBoxOf(el) !== box) return;
-  const page = box === document.scrollingElement;
-  const tabs = $('#tabs').getBoundingClientRect();
-  const bottom = page ? (tabs.height ? tabs.top : innerHeight) : box.getBoundingClientRect().bottom;
-  let by = el.getBoundingClientRect().bottom + 12 - bottom;
-  if (by <= 1) return;
-  // A long chat: most of the way at once, the last stretch smoothly, so it never takes long
-  const glide = (page ? innerHeight : box.clientHeight) * 0.6;
-  if (!calm && by > glide * 2) { box.scrollBy({ top: by - glide, behavior: 'instant' }); by = glide; }
-  box.scrollBy({ top: by, behavior: calm ? 'auto' : 'smooth' });
 }
 function goBack(id, box) {
   const was = scrollBack.get(id);
@@ -3757,8 +3744,6 @@ function setExpanded(id) {
     fitArea(el.querySelector('.composer textarea'));
   });
   markRead(id);
-  // Smoothly to its end: the newest comment and the text box in sight (#163)
-  done.then(() => showEnd(el, page));
 }
 function collapse(id, opts = {}) {
   const el = els.get(id);
@@ -4260,7 +4245,7 @@ loadMembers();
   drawLook();
 }
 // Between phone and desktop widths: fold state and lists follow
-phone.addEventListener('change', () => { for (const [id, el] of els) drawFold(el, id); arrangeAll(); });
+phone.addEventListener('change', () => { for (const [id, el] of els) { const t = tickets.get(id); if (t) drawActions(el, t); else drawFold(el, id); } arrangeAll(); });
 loadPeople();
 connect();
 setInterval(() => {
