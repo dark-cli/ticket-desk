@@ -63,16 +63,32 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 
 /* Desktop: tray column and desk board */
 #main { display: grid; grid-template-columns: var(--tray) minmax(0, 1fr) var(--agents-w, 0px); height: calc(100dvh - var(--bar)); }
-body.agents-open { --agents-w: 290px; }
-#agents-col { grid-column: 3; grid-row: 1; overflow-y: auto; border-inline-start: 1px solid var(--line); padding: 10px 12px 30px; background: var(--bg); }
+body.agents-open { --agents-w: var(--agents-open, 290px); }
+#agents-col { grid-column: 3; grid-row: 1; overflow-y: auto; overflow-x: hidden; border-inline-start: 1px solid var(--line); padding: 0 12px 30px; background: var(--bg); }
 body:not(.agents-open) #agents-col { display: none; }
 @media (min-width: 701px) { body.agents-open #bin { inset-inline-end: calc(var(--agents-w) + 14px); inset-block-end: 66px; } body.agents-open #trash-panel { inset-inline-end: var(--agents-w); } }
 #desk { grid-column: 2; grid-row: 1; }
 #tray-col { grid-column: 1; grid-row: 1; }
-.agents-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.agents-head h2 { margin: 0; font-size: 14px; }
-#agents-sum { font-size: 12px; color: var(--muted); }
-.agents-head button { min-height: 28px; font-size: 12px; padding: 3px 9px; }
+/* The Agents panel's head: one line that stays on top while the list scrolls; the summary shortens, never wraps (#163) */
+.agents-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -12px 4px; padding: 6px 8px 6px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.agents-head h2 { margin: 0; font-size: 14px; white-space: nowrap; flex: none; }
+#agents-sum { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agents-head button { flex: none; min-height: 28px; min-width: 28px; font-size: 14px; line-height: 1; padding: 3px 8px; border-color: transparent; color: var(--muted); }
+.agents-head button:hover { color: var(--text); }
+#agents-resize { position: absolute; inset-block: 0; inset-inline-end: calc(var(--agents-w) - 4px); width: 8px; cursor: col-resize; z-index: 25; touch-action: none; }
+body:not(.agents-open) #agents-resize { display: none; }
+#agents-resize:hover, #agents-resize.dragging { background: var(--accent); opacity: .35; }
+/* Seen today: folded under its heading, the count beside it */
+.agents-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 4px 0; margin: 8px 0 0; border-radius: 6px; }
+.agents-fold > summary::-webkit-details-marker { display: none; }
+.agents-fold > summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; color: var(--muted); margin-inline: 2px 3px; }
+.agents-fold[open] > summary::before { transform: rotate(45deg); }
+.agents-fold > summary .agents-section { margin: 0; }
+.agents-fold > summary:hover .agents-section { color: var(--text); }
+.agents-fold > summary .count { font: 600 11px/16px var(--ui); color: var(--muted); padding: 0 6px; border-radius: 8px; background: var(--panel); }
+.agents-joins { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.agents-joins span { flex: 1; min-width: 0; }
+.agents-joins button { min-height: 28px; font-size: 12px; padding: 3px 9px; }
 .agent-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 9px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .agent-card .avatar { width: 26px; height: 26px; position: relative; overflow: visible; grid-row: span 3; }
 .agent-card .avatar .online-dot { position: absolute; inset-block-end: -1px; inset-inline-end: -1px; width: 9px; height: 9px; }
@@ -89,7 +105,15 @@ body:not(.agents-open) #agents-col { display: none; }
 .col-label { margin: 0; padding: 12px 16px 0; font-size: 12px; color: var(--muted); }
 /* The tray's head: its label, and the New ticket button beside it (the owner, #146: a new ticket lands here) */
 .tray-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }
-.tray-head .col-label { padding: 0; flex: 1; }
+.tray-head .col-label { padding: 0; flex: 1; min-width: 0; }
+.tray-head { flex-wrap: wrap; }
+.tray-sort { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.tray-sort select { min-height: 30px; font-size: 12px; padding: 3px 6px; max-width: 170px; }
+#tray > .drop-mark { flex-basis: 100%; height: 4px; border-radius: 2px; background: var(--accent); margin: -11px 0; }
+#tray.manual .ticket .stub-top, #tray.manual .ticket .head { cursor: grab; }
+.settings-section { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.settings-section h3 { margin: 0; font-size: 12px; color: var(--muted); font-weight: 650; letter-spacing: .03em; }
+#manage-btn { display: inline-flex; align-items: center; gap: 8px; }
 #tray { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 18px; padding: 12px 12px 80px; }
 #tray > .empty { flex-basis: 100%; }
 .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 28px 16px; margin: 0; }
@@ -509,6 +533,12 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   #agents-col { display: none; }
   body[data-tab="agents"] #tray-col, body[data-tab="agents"] #desk, body[data-tab="agents"] #trash-panel { display: none; }
   body[data-tab="agents"] #agents-col { display: block; border: 0; padding: 12px 16px 24px; }
+  .agents-head { position: static; margin: 0 0 4px; padding: 0 0 8px; min-height: 0; }
+  #agents-resize { display: none !important; }
+  .agents-fold > summary { min-height: 44px; }
+  .tray-sort { order: 2; margin-inline-start: auto; }
+  .tray-sort-label { display: none; }
+  .tray-sort select { font-size: 15px; min-height: 36px; max-width: 220px; }
 
   /* Windows become sheets from the bottom */
   dialog {
@@ -874,6 +904,10 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
   <section id="tray-col" aria-labelledby="tray-label">
     <div class="tray-head">
       <p class="col-label" id="tray-label">Tray</p>
+    <label class="tray-sort" title="The tray's order, kept on this device"><span class="tray-sort-label">Order</span><select id="tray-sort" aria-label="Tray order">
+      <option value="printed">Printed order</option><option value="newest">Newest activity first</option><option value="oldest">Oldest first</option>
+      <option value="kind">By kind</option><option value="state">By state</option><option value="group">By group</option><option value="manual">Manual (drag)</option>
+    </select></label>
     <button id="new-btn" type="button" class="primary" aria-label="New ticket"><span class="glyph">+</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span> New ticket</span></button>
     </div>
     <div id="draft-slot"></div>
@@ -881,8 +915,9 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
     <p class="empty" id="tray-empty">Nothing waiting. New tickets land here.</p>
   </section>
   <div id="tray-resize" role="separator" aria-orientation="vertical" aria-label="Resize the tray" title="Drag to resize · double-click to reset" tabindex="0"></div>
+  <div id="agents-resize" role="separator" aria-orientation="vertical" aria-label="Resize the agents panel" title="Drag to resize · double-click to reset" tabindex="0"></div>
   <aside id="agents-col" aria-labelledby="agents-title">
-    <div class="agents-head"><h2 id="agents-title">Agents</h2><span id="agents-sum"></span><span class="spacer"></span><button type="button" id="agents-manage">Manage</button><button type="button" id="agents-hide" class="desktop-only" aria-label="Hide the agents">×</button></div>
+    <div class="agents-head"><h2 id="agents-title">Agents</h2><span id="agents-sum"></span><button type="button" id="agents-hide" class="desktop-only" aria-label="Hide the agents" title="Hide the agents (the Agents button shows them again)">×</button></div>
     <div id="agents-list-panel"></div>
   </aside>
   <section id="desk" aria-label="Desk">
@@ -937,6 +972,11 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="panel-head"><h2 id="settings-title">Settings</h2><button id="settings-close" type="button">Close</button></div>
   <div class="settings-body">
+    <section id="manage-box" class="settings-section" hidden>
+      <h3>People &amp; agents</h3>
+      <p class="hint">Who may use the desk and what each may do: roles, join requests, adding and revoking agents.</p>
+      <div class="settings-row"><button id="manage-btn" type="button">People &amp; agents…<span class="badge" id="manage-badge" hidden></span></button></div>
+    </section>
     <div class="settings-row"><button id="sound-toggle" type="button"></button><button id="notify-btn" type="button"></button></div>
     <p>Hear each sound once, even with the sound off:</p>
     <div class="settings-row" id="sound-list">
@@ -962,7 +1002,7 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
 </dialog>
 
 <dialog id="online" aria-labelledby="online-title">
-  <div class="panel-head"><h2 id="online-title">Online</h2><button id="online-close" type="button">Close</button></div>
+  <div class="panel-head"><h2 id="online-title">People &amp; agents</h2><button id="online-close" type="button">Close</button></div>
   <div class="online-body">
     <section id="joins-box" hidden><h3>Asking to join</h3><div id="joins-list"></div></section>
     <section><h3>People</h3><div id="people-list"></div></section>
@@ -1695,9 +1735,16 @@ const GROUP_BY = { group: 'Manual', from: 'Agent', assignee: 'Assigned to', kind
 const KIND_ORDER = ['URGENT', 'ASK', 'OWNER', 'TRACK', 'REPORT', 'FYI'];
 const KIND_NAMES = { URGENT: 'Urgent', ASK: 'Questions', OWNER: 'Requests', TRACK: 'Trackers', REPORT: 'Reports', FYI: 'Notes' };
 let groupBy = GROUP_BY[store.get('td-columns')] ? store.get('td-columns') : 'group';
-function groupOf(t) {
+// The tray's order (#163): printed (newest print on top, as before), newest activity first, oldest first,
+// by kind, state or group (with headings), or Manual: your own, by dragging, kept on this device
+const TRAY_SORTS = { printed: 'Printed order', newest: 'Newest activity first', oldest: 'Oldest first', kind: 'By kind', state: 'By state', group: 'By group', manual: 'Manual' };
+const TRAY_GROUPS = { kind: 'kind', state: 'status', group: 'group' };
+let traySort = TRAY_SORTS[store.get('td-tray-sort')] ? store.get('td-tray-sort') : 'printed';
+let trayOrder = (() => { try { const a = JSON.parse(store.get('td-tray-order') || '[]'); return Array.isArray(a) ? a.filter(Number.isInteger) : []; } catch { return []; } })();
+const lastActive = t => Math.max(Date.parse(t.createdAt) || 0, ...t.comments.map(c => Date.parse(c.createdAt) || 0));
+function groupOf(t, by = groupBy) {
   // [sort key, heading]
-  switch (groupBy) {
+  switch (by) {
     case 'group': return t.group ? ['0' + t.group.toLowerCase(), t.group] : ['~', 'No group']; // the ungrouped last, by New column
     case 'from': return t.from ? ['0' + t.from.toLowerCase(), t.from] : ['1', 'No agent'];
     case 'kind': return [String(KIND_ORDER.indexOf(t.kind)), KIND_NAMES[t.kind] || t.kind];
@@ -1711,7 +1758,14 @@ function setColOrder(names) { store.set('td-col-order', JSON.stringify([...new S
 const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // group keys in plain order ('~', No group, last)
 function orderIn(t) {
   // Tray: newest first. Desk: last moved first. Trash: last thrown first.
-  if (t.state === 'tray') return -t.id;
+  if (t.state === 'tray') {
+    switch (traySort) {
+      case 'newest': return -lastActive(t) - t.id / 1e6;
+      case 'oldest': return t.id;
+      case 'manual': { const i = trayOrder.indexOf(t.id); return i >= 0 ? i : -1e9 - t.id; } // new ones join at the top
+      case 'printed': case 'kind': case 'state': case 'group': default: return -t.id;
+    }
+  }
   if (t.state === 'desk') return t.pos ?? 1e6 - t.z; // the order you gave it in its column, else last moved first
   return -(Date.parse(t.trashedAt || 0) || 0) - t.id / 1e6;
 }
@@ -1724,9 +1778,10 @@ function arrange(container) {
   // The desk grid: one column per group (or agent, kind...), each the phone's list of stubs
   if (desking && gridMode()) { arrangeColumns(list); return; }
   for (const col of container.querySelectorAll('.grid-col')) col.remove(); // left from the grid
-  // Headings only on the phone's desk tab; the tray and the trash stay plain, newest first
-  const grouped = desking && isPhone() && groupBy !== 'none';
-  const keyed = list.map(([el, t]) => ({ el, t, g: grouped ? groupOf(t) : ['', ''], o: orderIn(t) }));
+  // Headings on the phone's desk tab, and on the tray when it is sorted by kind, state or group; the trash stays plain
+  const trayBy = container === tray ? TRAY_GROUPS[traySort] : null;
+  const grouped = (desking && isPhone() && groupBy !== 'none') || !!trayBy;
+  const keyed = list.map(([el, t]) => ({ el, t, g: grouped ? groupOf(t, trayBy || groupBy) : ['', ''], o: orderIn(t) }));
   keyed.sort((a, b) => byCode(a.g[0], b.g[0]) || a.o - b.o);
   if (!heads.has(container)) heads.set(container, new Map());
   const known = heads.get(container), want = [], used = new Set();
@@ -1862,6 +1917,68 @@ function renameColumn(name) {
   $('#group-name').select();
 }
 function arrangeAll() { arrange(tray); arrange(plane); arrange($('#trash-list')); }
+function setTraySort(value, quiet) {
+  traySort = TRAY_SORTS[value] ? value : 'printed';
+  store.set('td-tray-sort', traySort);
+  $('#tray-sort').value = traySort;
+  tray.classList.toggle('manual', traySort === 'manual');
+  arrangeAll();
+  if (!quiet && traySort === 'manual' && !trayOrder.length) toast('Drag tickets in the tray to put them in your order');
+}
+function saveTrayOrder(ids) {
+  trayOrder = ids;
+  store.set('td-tray-order', JSON.stringify(ids));
+}
+const trayShown = () => [...tray.querySelectorAll(':scope > .ticket')].map(el => Number(el.dataset.id));
+function trayTarget(ev) {
+  // Over the tray: the slot the pointer is at, in reading order (a wide tray holds several in a row)
+  const r = $('#tray-col').getBoundingClientRect();
+  if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return null;
+  const items = [...tray.querySelectorAll(':scope > .ticket')];
+  let index = items.findIndex(c => {
+    const b = c.getBoundingClientRect();
+    if (ev.clientY < b.top) return true;
+    if (ev.clientY > b.bottom) return false;
+    const inRow = items.some(o => o !== c && Math.abs(o.getBoundingClientRect().top - b.top) < 4);
+    return inRow ? ev.clientX < b.left + b.width / 2 : ev.clientY < b.top + b.height / 2;
+  });
+  if (index < 0) index = items.length;
+  return { items, index };
+}
+function showTrayDrop(target) {
+  if (!target) { if (dropMark.parentElement === tray) dropMark.remove(); return; }
+  const ref = target.items[target.index] || null;
+  if (dropMark.parentElement !== tray || dropMark.nextElementSibling !== ref) tray.insertBefore(dropMark, ref);
+}
+function dropInTray(t, target) {
+  // Your order: where you let go; from another sort the tray becomes Manual, as it was shown
+  dropMark.remove();
+  const ids = target.items.map(c => Number(c.dataset.id)).filter(n => n !== t.id);
+  ids.splice(target.index, 0, t.id);
+  saveTrayOrder(ids);
+  const was = traySort;
+  if (was !== 'manual') {
+    setTraySort('manual', true);
+    toast(`The tray's order is Manual now (it was ${TRAY_SORTS[was].toLowerCase()})`, { label: 'Undo', run: () => setTraySort(was) });
+  }
+  if (t.state !== 'tray') move(t, { state: 'tray' });
+  else { play('land'); place(t); arrangeAll(); }
+}
+function moveInTray(id, where) {
+  // The menu's way (and the phone's): to the top, one up, one down
+  const ids = trayShown();
+  const i = ids.indexOf(id);
+  if (i < 0) return;
+  ids.splice(i, 1);
+  ids.splice(where === 'top' ? 0 : where === 'up' ? Math.max(0, i - 1) : Math.min(ids.length, i + 1), 0, id);
+  saveTrayOrder(ids);
+  if (traySort !== 'manual') setTraySort('manual', true);
+  else arrangeAll();
+  play('tick');
+}
+$('#tray-sort').value = traySort;
+tray.classList.toggle('manual', traySort === 'manual');
+$('#tray-sort').addEventListener('change', e => { setTraySort(e.target.value); e.target.blur(); });
 function setGroupBy(value) {
   value = GROUP_BY[value] ? value : 'group';
   // To Manual from automatic columns on the grid: they become your columns, as they are now
@@ -2226,18 +2343,56 @@ function drawFold(el, id) {
     el.classList.toggle('open', !stub);
   }
 }
-function setUnfolded(id, open) {
+function setUnfolded(id, open, opts = {}) {
   if (open) unfolded.add(id); else unfolded.delete(id);
   for (const k of [...unfolded]) if (!tickets.has(k)) unfolded.delete(k);
   store.set('td-unfolded', JSON.stringify([...unfolded]));
   const el = els.get(id);
   if (!el) return;
-  morph(el, () => drawFold(el, id));
+  // Unfolded: the list goes smoothly to the ticket's end (its newest comment and the text box);
+  // folded again: back exactly where you were before it unfolded (#163)
+  const box = opts.scroll === false ? null : scrollBoxOf(el);
+  if (open && box) scrollBack.set(id, { box, top: box.scrollTop });
+  if (!open) goBack(id, box);
+  const done = morph(el, () => drawFold(el, id));
   play(open ? 'unfold' : 'fold');
   if (open) {
     markRead(id);
     if (!isPhone() && canReply()) el.querySelector('.composer textarea').focus({ preventScroll: true });
+    if (box) done.then(() => showEnd(el, box));
   } else el.querySelector('.composer textarea').blur();
+}
+// ── Where a list stands when a ticket unfolds, to come back to when it folds (#163) ──
+const scrollBack = new Map(); // ticket id → { box, top }
+function scrollBoxOf(el) {
+  // The phone's lists scroll the page; the desktop's tray, grid and trash scroll themselves; the free canvas pans instead
+  if (isPhone()) return document.scrollingElement;
+  for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+    if (n === desk) return null;
+    const oy = getComputedStyle(n).overflowY;
+    if (oy === 'auto' || oy === 'scroll') return n;
+  }
+  return null;
+}
+function showEnd(el, box) {
+  // Only as far as needed: the ticket's end just above the list's bottom (the phone's tabs)
+  if (!el.isConnected || scrollBoxOf(el) !== box) return;
+  const page = box === document.scrollingElement;
+  const tabs = $('#tabs').getBoundingClientRect();
+  const bottom = page ? (tabs.height ? tabs.top : innerHeight) : box.getBoundingClientRect().bottom;
+  let by = el.getBoundingClientRect().bottom + 12 - bottom;
+  if (by <= 1) return;
+  // A long chat: most of the way at once, the last stretch smoothly, so it never takes long
+  const glide = (page ? innerHeight : box.clientHeight) * 0.6;
+  if (!calm && by > glide * 2) { box.scrollBy({ top: by - glide, behavior: 'instant' }); by = glide; }
+  box.scrollBy({ top: by, behavior: calm ? 'auto' : 'smooth' });
+}
+function goBack(id, box) {
+  const was = scrollBack.get(id);
+  scrollBack.delete(id);
+  if (!was || !box || was.box !== box) return false;
+  box.scrollTo({ top: was.top, behavior: calm ? 'auto' : 'smooth' });
+  return true;
 }
 function setFolded(id, fold) {
   if (fold) folded.add(id); else folded.delete(id);
@@ -2274,7 +2429,7 @@ function markRead(id) {
   const el = els.get(id);
   if (el) drawStub(el, t);
   drawCounts();
-  if (groupBy === 'status') arrangeAll();
+  if (groupBy === 'status' || traySort === 'state') arrangeAll();
   // Kept on the desk for you, so your other devices see it read too
   api('POST', '/api/reads', { seen: { [id]: readSeen[id] } }).catch(() => {});
 }
@@ -2302,7 +2457,7 @@ function takeReads(seen, whole) {
   saveRead();
   for (const [id, el] of els) { const t = tickets.get(id); if (t) drawStub(el, t); }
   drawCounts();
-  if (groupBy === 'status') arrangeAll();
+  if (groupBy === 'status' || traySort === 'state') arrangeAll();
 }
 // People (data/people.json on the server): names and avatars for who wrote a comment or opened a ticket
 let people = new Map(), myId = null;
@@ -2347,6 +2502,7 @@ async function loadMembers() {
   $('#new-btn').hidden = !canCreate();
   for (const [id, el] of els) { const t = tickets.get(id); if (t) { drawStub(el, t); el.querySelector('.composer').classList.toggle('no-reply', !canReply()); } }
   drawOnlineButton();
+  drawAgentsPanel();
   if ($('#online').open) drawOnline();
 }
 function takeBoard(m) {
@@ -2357,7 +2513,7 @@ function takeBoard(m) {
   if ($('#online').open) drawOnline();
   if (JSON.stringify(board.agents.map(a => a.working && [a.session, a.working.ticket])) !== before) {
     for (const [id, el] of els) { const t = tickets.get(id); if (t) drawStatus(el, t); }
-    if (groupBy === 'status') arrangeAll();
+    if (groupBy === 'status' || traySort === 'state') arrangeAll();
   }
 }
 function drawOnlineButton() {
@@ -2394,7 +2550,7 @@ function showTicket(id) {
   if (isPhone()) { showTab(t.state); setExpanded(id); }
   else {
     if (t.state === 'trash') $('#trash-panel').classList.add('open');
-    setUnfolded(id, true);
+    setUnfolded(id, true, { scroll: false });
     if (t.state === 'desk' && layout === 'canvas') {
       const r = desk.getBoundingClientRect();
       view.x = r.width / 2 - (t.x + el.offsetWidth / 2) * view.scale;
@@ -2490,19 +2646,64 @@ async function answerJoin(id, accept, role) {
   loadMembers();
 }
 function openOnline() { loadMembers(); drawOnline(); $('#new-token').hidden = true; $('#online').showModal(); }
-// The Online button opens the Agents column (desktop) or tab (phone); Manage in it opens the roles and joins
+// The Agents button shows and hides the Agents side panel (desktop, remembered) or opens its tab (phone).
+// People & agents (roles, joins, tokens) is the owner's, in Settings (#163).
+function drawAgentsButton() {
+  const open = document.body.classList.contains('agents-open');
+  $('#online-btn').setAttribute('aria-pressed', String(open && !isPhone()));
+  $('#online-btn').title = isPhone() ? 'Agents' : open ? 'Hide the agents panel' : 'Show the agents panel';
+}
 $('#online-btn').addEventListener('click', () => {
   if (isPhone()) { showTab('agents'); scrollTo(0, 0); return; }
   setAgentsOpen(!document.body.classList.contains('agents-open'));
 });
-$('#agents-manage').addEventListener('click', openOnline);
+$('#manage-btn').addEventListener('click', () => { $('#settings').close(); openOnline(); });
 $('#agents-hide').addEventListener('click', () => setAgentsOpen(false));
 function setAgentsOpen(open) {
   document.body.classList.toggle('agents-open', open);
   store.set('td-agents', open ? 'open' : 'closed');
   drawAgentsPanel();
+  drawAgentsButton();
 }
 document.body.classList.toggle('agents-open', store.get('td-agents') !== 'closed');
+drawAgentsButton();
+// Its width: drag its edge like the tray's; double-click resets; kept on this device
+const AGENTS_MIN = 220, AGENTS_MAX = 640;
+function setAgentsWidth(px) {
+  const w = Math.round(Math.min(AGENTS_MAX, Math.max(AGENTS_MIN, px)));
+  document.documentElement.style.setProperty('--agents-open', w + 'px');
+  return w;
+}
+{
+  const saved = Number(store.get('td-agents-width'));
+  if (saved) setAgentsWidth(saved);
+  const handle = $('#agents-resize');
+  handle.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    const right = $('#agents-col').getBoundingClientRect().right;
+    const moveTo = ev => setAgentsWidth(right - ev.clientX);
+    const done = ev => {
+      handle.classList.remove('dragging');
+      store.set('td-agents-width', String(setAgentsWidth(right - ev.clientX)));
+      handle.removeEventListener('pointermove', moveTo);
+      handle.removeEventListener('pointerup', done);
+      handle.removeEventListener('pointercancel', done);
+    };
+    handle.addEventListener('pointermove', moveTo);
+    handle.addEventListener('pointerup', done);
+    handle.addEventListener('pointercancel', done);
+  });
+  handle.addEventListener('dblclick', () => { document.documentElement.style.removeProperty('--agents-open'); store.set('td-agents-width', ''); });
+  handle.addEventListener('keydown', e => {
+    const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
+    if (!step) return;
+    e.preventDefault();
+    store.set('td-agents-width', String(setAgentsWidth($('#agents-col').getBoundingClientRect().width + step)));
+  });
+}
+let seenTodayOpen = store.get('td-seen-today') === 'open'; // folded unless you opened it
 function drawAgentsPanel() {
   // Every agent session by its --from name: working (on what, since when), online, or last heard from
   const sessions = [...board.agents];
@@ -2529,17 +2730,38 @@ function drawAgentsPanel() {
   };
   const box = $('#agents-list-panel');
   const parts = [];
+  if (me?.owner && members.joins.length) {
+    const ask = mk('div', 'agents-joins');
+    const review = mk('button', '', 'Review');
+    review.type = 'button';
+    review.addEventListener('click', openOnline);
+    ask.append(mk('span', '', `${members.joins.length === 1 ? members.joins[0].name + ' asks' : members.joins.length + ' agents ask'} to join`), review);
+    parts.push(ask);
+  }
   if (working.length) parts.push(mk('div', 'agents-section', 'Working'), ...working.map(card));
   if (online.length) parts.push(mk('div', 'agents-section', 'Online'), ...online.map(card));
-  if (recent.length) parts.push(mk('div', 'agents-section', 'Seen today'), ...recent.map(card));
+  if (recent.length) {
+    const fold = mk('details', 'agents-fold');
+    fold.open = seenTodayOpen;
+    const sum = mk('summary');
+    sum.append(mk('span', 'agents-section', 'Seen today'), mk('span', 'count', String(recent.length)));
+    sum.setAttribute('aria-label', `Seen today, ${recent.length}`);
+    fold.append(sum, ...recent.map(card));
+    fold.addEventListener('toggle', () => { seenTodayOpen = fold.open; store.set('td-seen-today', fold.open ? 'open' : 'closed'); });
+    parts.push(fold);
+  }
   const ppl = board.people.map(id => people.get(id)?.name || id);
   if (ppl.length) parts.push(mk('div', 'agents-section', 'People here'), mk('div', 'agent-seen', ppl.join(', ')));
   if (!sessions.length) parts.push(mk('p', 'hint', 'No agent has been heard from yet. Agents show here when they run the ticket command with --from NAME.'));
   box.replaceChildren(...parts);
   const n = sessions.filter(a => a.online || a.working).length;
-  $('#agents-sum').textContent = `${working.length} working · ${sessions.filter(a => a.online).length} online`;
+  const sum = `${working.length} working · ${sessions.filter(a => a.online).length} online`;
+  $('#agents-sum').textContent = sum;
+  $('#agents-sum').title = sum;
   $('#count-agents').textContent = n || '';
-  $('#agents-manage').hidden = !me?.owner;
+  $('#manage-box').hidden = !me?.owner;
+  $('#manage-badge').hidden = !members.joins.length;
+  $('#manage-badge').textContent = members.joins.length || '';
 }
 setInterval(() => { drawAgentsPanel(); for (const [id, el] of els) { const t = tickets.get(id); if (t && el.dataset.status === 'working') drawStatus(el, t); } }, 30000);
 $('#online-close').addEventListener('click', () => $('#online').close());
@@ -3083,7 +3305,7 @@ function freeSpot() {
   return { x: Math.round(x0 + (n % 6) * 36), y: Math.round(y0 + (n % 6) * 28 + Math.floor(n / 6) * 24) };
 }
 function move(t, change) {
-  if (change.state && change.state !== t.state && expandedId === t.id) collapse(t.id);
+  if (change.state && change.state !== t.state && expandedId === t.id) collapse(t.id, { back: false });
   const next = { ...t, ...change, state: change.state || t.state };
   if ('assignee' in change) {
     // Shown at once as the server will answer it: { id, kind, name }
@@ -3286,6 +3508,7 @@ function beginDrag(e, el) {
   const rect = el.getBoundingClientRect();
   const scale = el.parentElement === plane ? view.scale : 1;
   const off = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  const fromTray = el.parentElement === tray; // dragged within the tray: your order (#163)
   let moved = false;
   const onMove = ev => {
     if (!moved) {
@@ -3303,6 +3526,7 @@ function beginDrag(e, el) {
     el.style.top = (ev.clientY - off.y) + 'px';
     bin.classList.toggle('hot', overBin(ev));
     if (gridMode()) showDrop(overBin(ev) ? null : gridTarget(ev));
+    if (fromTray || traySort === 'manual') showTrayDrop(trayTarget(ev));
   };
   const finish = ev => {
     removeEventListener('pointermove', onMove);
@@ -3318,6 +3542,7 @@ function beginDrag(e, el) {
     }
     drag = null;
     const target = gridMode() && ev.type === 'pointerup' && !overBin(ev) ? gridTarget(ev) : null;
+    const trayAt = (fromTray || traySort === 'manual') && ev.type === 'pointerup' && !overBin(ev) ? trayTarget(ev) : null;
     dropMark.remove();
     const dropped = overBin(ev);
     bin.classList.remove('hot');
@@ -3340,8 +3565,10 @@ function beginDrag(e, el) {
       play('land');
       move(t, { state: 'desk', x: Math.round(x), y: Math.round(y), front: true });
       settle(id);
+    } else if (trayAt) {
+      dropInTray(t, trayAt);
     } else if (inside($('#tray-col').getBoundingClientRect(), ev.clientX, ev.clientY)) {
-      move(t, { state: 'tray' });
+      if (t.state === 'tray') { place(t); arrangeAll(); } else move(t, { state: 'tray' });
     } else {
       place(t);
       arrangeAll();
@@ -3431,14 +3658,15 @@ const EASE = 'cubic-bezier(.2,.7,.3,1)';
 const barBottom = () => $('.bar').getBoundingClientRect().bottom;
 function morph(el, change) {
   // The receipt grows or shrinks to its new length (its saw edge rides along), instead of jumping
+  // Settles when the receipt has its new length (at once without the animation)
   const paper = el.querySelector('.paper');
-  if (calm || !paper || !el.offsetParent) { change(); return; }
+  if (calm || !paper || !el.offsetParent) { change(); return Promise.resolve(); }
   const h0 = paper.offsetHeight;
   change();
   const h1 = paper.offsetHeight;
-  if (Math.abs(h1 - h0) < 2) return;
+  if (Math.abs(h1 - h0) < 2) return Promise.resolve();
   paper.style.overflow = 'hidden';
-  paper.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 220, easing: EASE })
+  return paper.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 220, easing: EASE })
     .finished.catch(() => {}).then(() => { paper.style.overflow = ''; });
 }
 function fold(el) {
@@ -3454,28 +3682,34 @@ function setExpanded(id) {
   const before = el.getBoundingClientRect().top;
   if (expandedId !== null && expandedId !== id) {
     const old = els.get(expandedId);
+    scrollBack.delete(expandedId);
     if (old) fold(old);
     const shift = el.getBoundingClientRect().top - before;
     if (Math.abs(shift) > 1) scrollBy(0, shift);
   }
+  const page = document.scrollingElement;
+  if (expandedId !== id) scrollBack.set(id, { box: page, top: page.scrollTop });
   expandedId = id;
-  morph(el, () => {
+  const done = morph(el, () => {
     el.classList.add('expanded');
     el.querySelector('.composer').hidden = false;
     fitArea(el.querySelector('.composer textarea'));
   });
   markRead(id);
-  // Only if its top is out of sight: bring it gently under the header
-  const top = el.getBoundingClientRect().top, bar = barBottom();
-  if (top < bar || top > innerHeight - 140) scrollBy({ top: top - bar - 12, behavior: calm ? 'auto' : 'smooth' });
+  // Smoothly to its end: the newest comment and the text box in sight (#163)
+  done.then(() => showEnd(el, page));
 }
-function collapse(id) {
+function collapse(id, opts = {}) {
   const el = els.get(id);
   if (expandedId === id) expandedId = null;
-  if (!el) return;
+  if (!el) { scrollBack.delete(id); return; }
   if (el.classList.contains('expanded')) play('fold');
-  const top = el.getBoundingClientRect().top, bar = barBottom();
-  if (top < bar) scrollBy(0, top - bar - 12); // its top back in sight first, then it folds up under your eyes
+  // Back where you were before it unfolded (#163); else its top back in sight first, then it folds up under your eyes
+  if (opts.back === false) scrollBack.delete(id);
+  else if (!goBack(id, document.scrollingElement)) {
+    const top = el.getBoundingClientRect().top, bar = barBottom();
+    if (top < bar) scrollBy(0, top - bar - 12);
+  }
   morph(el, () => fold(el));
 }
 function flip(container, change) {
@@ -3611,6 +3845,11 @@ function ticketMenu(id) {
   if (!isPhone()) items.push({ label: unfolded.has(id) ? 'Fold' : 'Open', run: () => setUnfolded(id, !unfolded.has(id)) });
   const may = canManage(t);
   if (t.state === 'tray' && may) items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
+  if (t.state === 'tray' && traySort === 'manual') {
+    const ids = trayShown(), i = ids.indexOf(id);
+    if (i > 0) items.push({ label: 'Move to the top of the tray', run: () => moveInTray(id, 'top') }, { label: 'Move up', run: () => moveInTray(id, 'up') });
+    if (i >= 0 && i < ids.length - 1) items.push({ label: 'Move down', run: () => moveInTray(id, 'down') });
+  }
   if (t.state === 'desk' && may) items.push({ label: 'Back to tray', run: () => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
   if (t.comments.length) items.push({ label: folded.has(id) ? `Show chat (${t.comments.length})` : 'Hide chat', run: () => setFolded(id, !folded.has(id)) });
   if (canManage(t)) {
