@@ -62,7 +62,7 @@ button.attention { background: var(--hint); color: #241a00; border-color: transp
 #welcome span { flex: 1 1 220px; }
 
 /* Desktop: tray column and desk board */
-#main { display: grid; grid-template-columns: var(--tray) minmax(0, 1fr) var(--agents-w, 0px); height: calc(100dvh - var(--bar)); }
+#main { --tray-w: min(var(--tray), calc(100vw - var(--agents-w, 0px) - 120px)); display: grid; grid-template-columns: var(--tray-w) minmax(0, 1fr) var(--agents-w, 0px); height: calc(100dvh - var(--bar)); }
 body.agents-open { --agents-w: var(--agents-open, 290px); }
 #agents-col { grid-column: 3; grid-row: 1; overflow-y: auto; overflow-x: hidden; border-inline-start: 1px solid var(--line); padding: 0 12px 30px; background: var(--bg); }
 body:not(.agents-open) #agents-col { display: none; }
@@ -214,7 +214,7 @@ body:not(.agents-open) #agents-resize { display: none; }
 .kind-OWNER .mark span { transform: none; }
 /* Tray width: drag its edge */
 #main { position: relative; }
-#tray-resize { position: absolute; inset-block: 0; inset-inline-start: calc(var(--tray) - 4px); width: 8px; cursor: col-resize; z-index: 25; touch-action: none; }
+#tray-resize { position: absolute; inset-block: 0; inset-inline-start: calc(var(--tray-w) - 4px); width: 8px; cursor: col-resize; z-index: 25; touch-action: none; }
 #tray-resize:hover, #tray-resize.dragging { background: var(--accent); opacity: .35; }
 #tray .ticket { max-width: calc(100% - 24px); }
 #new-form { display: grid; gap: 10px; padding: 14px; }
@@ -359,6 +359,7 @@ dialog#lightbox::backdrop { background: rgba(0,0,0,.6); }
   #lightbox-doc .md pre, #lightbox-doc table.csv tr:first-child { background: #161b22; }
   #lightbox-doc :is(.md, .csv-wrap) :is(th, td) { border-color: #30363d; }
 }
+.actions:empty { display: none; }
 .actions { display: flex; gap: 6px; justify-content: center; padding-top: 8px; opacity: 0; transition: opacity .12s; }
 .actions button { background: var(--raised); color: var(--text); font-size: 12px; min-height: 30px; padding: 4px 10px; }
 #tray .actions, .ticket:hover .actions, .ticket:focus-within .actions { opacity: 1; }
@@ -853,7 +854,29 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 .stub-top .who .agent-avatar svg { width: 12px; height: 8px; }
 .who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stub-no { font-weight: 400; letter-spacing: 0; color: var(--faded); }
-.stub-meta .stub-who { display: none; } /* the number and the sender are in the header now */
+.stub-meta .stub-who { display: none; }
+/* The ticket's own buttons, at the end of its header (#163): Move to trash, and ⋮ for the rest */
+.stub-top { flex-wrap: wrap; row-gap: 6px; }
+.top-line { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-height: 26px; }
+.top-line .who { flex: 0 1 auto; }
+.top-line .stub-time { margin-inline-start: auto; white-space: nowrap; }
+.top-line .stub-no { white-space: nowrap; }
+.top-tags { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.top-line { overflow: hidden; }
+.tools { zoom: calc(1 / var(--text-zoom, 1)); } /* the buttons keep their size whatever the text size */
+.tools { flex: none; display: inline-flex; gap: 2px; margin-block: -4px; margin-inline-end: -6px; opacity: 0; transition: opacity .12s; }
+.ticket:hover .tools, .ticket:focus-within .tools, .ticket:not(.stub) .tools, .ticket.expanded .tools { opacity: 1; }
+@media (pointer: coarse), (max-width: 700px) { .tools { opacity: 1; } }
+.tool { display: inline-grid; place-items: center; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faded); font: 700 16px/1 var(--ui); cursor: pointer; }
+.tool .ic { display: block; width: 16px; height: 16px; }
+.tool:hover { background: rgba(0,0,0,.07); color: var(--ink); }
+.tool.trash-tool:hover { color: #b42318; }
+.tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tool[hidden] { display: none; }
+@media (max-width: 700px) {
+  .tool { width: 34px; height: 34px; } .tool .ic { width: 19px; height: 19px; }
+  .tools { margin-block: -6px; margin-inline-end: -8px; }
+} /* the number and the sender are in the header now */
 .stub-meta .stub-chat { margin-inline-start: auto; }
 dialog#menu.at-pointer { position: fixed; margin: 0; inset: auto; box-shadow: 0 10px 28px rgba(0,0,0,.22); }
 dialog#menu.at-pointer::backdrop { background: transparent; }
@@ -1048,9 +1071,9 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
 </dialog>
 
 <div id="look" popover aria-label="Text size and ticket width">
-  <label>Text size <input type="range" id="look-size" min="80" max="150" step="5"><output id="look-size-out"></output></label>
+  <label>Text size <input type="range" id="look-size" min="85" max="185" step="5"><output id="look-size-out"></output></label>
   <label>Sound volume <input type="range" id="look-volume" min="0" max="100" step="5"><output id="look-volume-out"></output></label>
-  <label class="desktop-only">Ticket width <input type="range" id="look-width" min="300" max="640" step="10"><output id="look-width-out"></output></label>
+  <label class="desktop-only">Ticket width <input type="range" id="look-width" min="260" max="1900" step="10"><output id="look-width-out"></output></label>
   <button type="button" id="look-reset">Reset</button>
 </div>
 <div id="drag-layer"></div>
@@ -1542,8 +1565,12 @@ function build(t) {
   const whoBox = mk('span', 'who');
   whoBox.append(agentWriter(t.from || 'Claude').firstChild, autoDir(mk('span', 'who-name', t.from || 'Claude')));
   whoBox.title = t.from ? `From ${t.from}` : '';
-  stubTop.append(whoBox, mk('span', 'stub-mark', KIND_LABEL[t.kind] || t.kind), mk('span', 'status'),
-    mk('span', 'stub-time', fmtShort(t.createdAt)), mk('span', 'stub-no', number(t.id)));
+  // Always two lines (#163): what every ticket has (who, time, number, its buttons), then the tags that change
+  // (kind, status, group, assignee); the first never wraps, the second only with very many tags
+  const line = mk('div', 'top-line'), tags = mk('div', 'top-tags');
+  line.append(whoBox, mk('span', 'stub-time', fmtShort(t.createdAt)), mk('span', 'stub-no', number(t.id)), tools(t));
+  tags.append(mk('span', 'stub-mark', KIND_LABEL[t.kind] || t.kind), mk('span', 'status'));
+  stubTop.append(line, tags);
   paper.append(stubTop);
   // Same order as the real printer: logo, CLAUDE, date, rule, mark, title, lines, rule.
   const head = mk('header', 'head');
@@ -1638,7 +1665,31 @@ function build(t) {
   els.set(t.id, el);
   return el;
 }
-// The buttons under a ticket, by where it is (drawn again only when it moves)
+// The ticket's own buttons in its header (#163): a trash icon and ⋮ (the same menu as a right click or a long press)
+const TRASH_ICON = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+function tools(t) {
+  const box = mk('span', 'tools');
+  const del = mk('button', 'tool trash-tool');
+  del.type = 'button';
+  del.innerHTML = TRASH_ICON;
+  del.title = 'Move to trash';
+  del.setAttribute('aria-label', `Move ticket ${number(t.id)} to the trash`);
+  del.addEventListener('click', e => { e.stopPropagation(); toTrash(t.id); });
+  const more = mk('button', 'tool more-tool', '⋮');
+  more.type = 'button';
+  more.title = 'More';
+  more.setAttribute('aria-label', `More for ticket ${number(t.id)}`);
+  more.setAttribute('aria-haspopup', 'dialog');
+  more.addEventListener('click', e => {
+    e.stopPropagation();
+    const r = more.getBoundingClientRect();
+    menuAt = { x: r.right - 220, y: r.bottom + 4 };
+    ticketMenu(t.id);
+  });
+  box.append(del, more);
+  return box;
+}
+// The buttons under a ticket, by where it is (drawn again only when it moves): only the trash's Restore and Delete for good
 function drawActions(el, t) {
   const key = `${t.state}:${canManage(t)}:${canReply()}`;
   if (el.dataset.drawn === key) return;
@@ -1652,14 +1703,11 @@ function drawActions(el, t) {
       setTimeout(() => { delete forGood.dataset.sure; forGood.textContent = 'Delete for good'; }, 3500);
     }, 'danger');
     if (canManage(t)) list.push(button('Restore', () => restore(t.id)), forGood);
-  } else {
-    if (canManage(t)) {
-      if (t.state === 'tray') { const keep = button('Keep on desk', () => keepOnDesk(t.id)); keep.classList.add('keep'); list.push(keep); }
-      list.push(button('Trash', () => toTrash(t.id)));
-    }
-    if (canReply()) list.push(button('Comment', () => toggleComposer(el, true)));
   }
+  // Keep on desk and Comment are gone (#163): drag it, or ⋮ → Move to desk; the text box is already open
   el.querySelector('.actions').replaceChildren(...list);
+  el.querySelector('.trash-tool').hidden = t.state === 'trash' || !canManage(t);
+  el.querySelector('.more-tool').hidden = t.state === 'trash' && !canManage(t);
   drawFold(el, t.id);
 }
 function deleteForGood(id) {
@@ -1965,6 +2013,9 @@ function dropInTray(t, target) {
   else { play('land'); place(t); arrangeAll(); }
 }
 function moveInTray(id, where) {
+  foldFirst(id).then(() => moveInTrayNow(id, where));
+}
+function moveInTrayNow(id, where) {
   // The menu's way (and the phone's): to the top, one up, one down
   const ids = trayShown();
   const i = ids.indexOf(id);
@@ -2348,7 +2399,7 @@ function setUnfolded(id, open, opts = {}) {
   for (const k of [...unfolded]) if (!tickets.has(k)) unfolded.delete(k);
   store.set('td-unfolded', JSON.stringify([...unfolded]));
   const el = els.get(id);
-  if (!el) return;
+  if (!el) return Promise.resolve();
   // Unfolded: the list goes smoothly to the ticket's end (its newest comment and the text box);
   // folded again: back exactly where you were before it unfolded (#163)
   const box = opts.scroll === false ? null : scrollBoxOf(el);
@@ -2356,11 +2407,13 @@ function setUnfolded(id, open, opts = {}) {
   if (!open) goBack(id, box);
   const done = morph(el, () => drawFold(el, id));
   play(open ? 'unfold' : 'fold');
+  if (!open) { el.querySelector('.composer textarea').blur(); return done; }
   if (open) {
     markRead(id);
     if (!isPhone() && canReply()) el.querySelector('.composer textarea').focus({ preventScroll: true });
     if (box) done.then(() => showEnd(el, box));
-  } else el.querySelector('.composer textarea').blur();
+  }
+  return done;
 }
 // ── Where a list stands when a ticket unfolds, to come back to when it folds (#163) ──
 const scrollBack = new Map(); // ticket id → { box, top }
@@ -2885,13 +2938,13 @@ function drawStub(el, t) {
   drawStatus(el, t);
   // Its group, as a tag by the time
   let tag = el.querySelector('.group-tag');
-  if (t.group && !tag) { tag = mk('span', 'tag group-tag'); el.querySelector('.stub-time').before(tag); }
+  if (t.group && !tag) { tag = mk('span', 'tag group-tag'); el.querySelector('.top-tags').append(tag); }
   if (tag) { tag.hidden = !t.group; tag.textContent = t.group || ''; tag.title = t.group ? `Group: ${t.group}` : ''; autoDir(tag); }
-  // Who it is assigned to, at the stub's foot
-  const meta = el.querySelector('.stub-meta');
+  // Who it is assigned to, with the tags (#163)
+  const meta = el.querySelector('.top-tags');
   let who = meta.querySelector('.assignee-tag');
   if (!t.assignee) { who?.remove(); } else {
-    if (!who) { who = mk('span', 'assignee-tag'); meta.querySelector('.stub-chat').before(who); }
+    if (!who) { who = mk('span', 'assignee-tag'); meta.append(who); }
     who.replaceChildren(memberPic(t.assignee), autoDir(mk('span', '', t.assignee.id === me?.member ? 'You' : t.assignee.name.split(' ')[0])));
     who.title = `Assigned to ${t.assignee.name}`;
   }
@@ -3330,6 +3383,9 @@ function undoTo(id, state) {
   } };
 }
 function keepOnDesk(id, opts = {}) {
+  foldFirst(id).then(() => { if (tickets.get(id)?.state === 'tray') keepNow(id, opts); });
+}
+function keepNow(id, opts) {
   markRead(id);
   play('land');
   if (gridMode()) {
@@ -3344,10 +3400,13 @@ function keepOnDesk(id, opts = {}) {
   else move(tickets.get(id), { state: 'desk', ...freeSpot(), front: true });
   settle(id);
   const el = els.get(id);
-  if (isPhone()) toast(`${number(id)} kept on the desk`, undoTo(id, 'tray'));
-  else if (el) el.querySelector('.actions button:not([hidden])').focus();
+  if (isPhone()) toast(`${number(id)} moved to the desk`, undoTo(id, 'tray'));
+  else if (el) el.querySelector('.more-tool').focus({ preventScroll: true });
 }
 function toTrash(id, options = {}) {
+  foldFirst(id).then(() => { const t = tickets.get(id); if (t && t.state !== 'trash') trashNow(id, options); });
+}
+function trashNow(id, options) {
   const el = els.get(id), was = tickets.get(id)?.state;
   markRead(id);
   play('crumple');
@@ -3357,7 +3416,7 @@ function toTrash(id, options = {}) {
     if (el && !options.noToss) toss(el);
     move(tickets.get(id), { state: 'trash' });
   }
-  if (isPhone()) toast(`${number(id)} moved to the trash`, undoTo(id, was));
+  toast(`${number(id)} moved to the trash`, undoTo(id, was));
 }
 function toss(el) {
   // A quick throw at the bin: a copy flies, the ticket itself is already gone.
@@ -3520,6 +3579,8 @@ function beginDrag(e, el) {
       dragLayer.append(el);
       el.classList.add('lifted');
       Object.assign(el.style, { position: 'fixed', transformOrigin: '0 0', transform: `scale(${scale})`, zIndex: '' });
+      // An open ticket folds first (#163), held by its header
+      if (unfolded.has(id)) { setUnfolded(id, false, { scroll: false }); off.y = Math.min(off.y, 22 * scale); }
     }
     ev.preventDefault();
     el.style.left = (ev.clientX - off.x) + 'px';
@@ -3615,7 +3676,7 @@ function beginSwipe(e, el) {
     dx = mx > 0 && !canKeep ? mx / 4 : mx; // nothing to keep on the desk tab: it only gives a little
     paper.style.transform = `translateX(${dx}px)`;
     const side = dx > 0 ? 'keep' : 'trash';
-    if (hint.dataset.side !== side) { hint.dataset.side = side; hint.textContent = side === 'keep' ? 'Keep on desk' : 'Trash'; }
+    if (hint.dataset.side !== side) { hint.dataset.side = side; hint.textContent = side === 'keep' ? 'Move to desk' : 'Trash'; }
     hint.style.opacity = String(Math.min(1, Math.abs(dx) / (width * 0.25)));
   };
   const onUp = ev => {
@@ -3702,7 +3763,7 @@ function setExpanded(id) {
 function collapse(id, opts = {}) {
   const el = els.get(id);
   if (expandedId === id) expandedId = null;
-  if (!el) { scrollBack.delete(id); return; }
+  if (!el) { scrollBack.delete(id); return Promise.resolve(); }
   if (el.classList.contains('expanded')) play('fold');
   // Back where you were before it unfolded (#163); else its top back in sight first, then it folds up under your eyes
   if (opts.back === false) scrollBack.delete(id);
@@ -3710,7 +3771,14 @@ function collapse(id, opts = {}) {
     const top = el.getBoundingClientRect().top, bar = barBottom();
     if (top < bar) scrollBy(0, top - bar - 12);
   }
-  morph(el, () => fold(el));
+  return morph(el, () => fold(el));
+}
+// A ticket folds before it moves or goes to the trash (#163): then the move, once it is a stub
+function foldFirst(id) {
+  const el = els.get(id);
+  if (!el) return Promise.resolve();
+  if (isPhone()) return el.classList.contains('expanded') ? collapse(id) : Promise.resolve();
+  return unfolded.has(id) ? setUnfolded(id, false, { scroll: false }) : Promise.resolve();
 }
 function flip(container, change) {
   // The other stubs close the gap (or make room) smoothly; one that arrives fades in
@@ -3844,13 +3912,13 @@ function ticketMenu(id) {
   const items = [];
   if (!isPhone()) items.push({ label: unfolded.has(id) ? 'Fold' : 'Open', run: () => setUnfolded(id, !unfolded.has(id)) });
   const may = canManage(t);
-  if (t.state === 'tray' && may) items.push({ label: 'Keep on desk', run: () => keepOnDesk(id) });
+  if (t.state === 'tray' && may) items.push({ label: 'Move to desk', run: () => keepOnDesk(id) });
   if (t.state === 'tray' && traySort === 'manual') {
     const ids = trayShown(), i = ids.indexOf(id);
     if (i > 0) items.push({ label: 'Move to the top of the tray', run: () => moveInTray(id, 'top') }, { label: 'Move up', run: () => moveInTray(id, 'up') });
     if (i >= 0 && i < ids.length - 1) items.push({ label: 'Move down', run: () => moveInTray(id, 'down') });
   }
-  if (t.state === 'desk' && may) items.push({ label: 'Back to tray', run: () => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); } });
+  if (t.state === 'desk' && may) items.push({ label: 'Back to tray', run: () => foldFirst(id).then(() => { leaveList(id, () => move(tickets.get(id), { state: 'tray' })); toast(`${number(id)} back in the tray`, undoTo(id, 'desk')); }) });
   if (t.comments.length) items.push({ label: folded.has(id) ? `Show chat (${t.comments.length})` : 'Hide chat', run: () => setFolded(id, !folded.has(id)) });
   if (canManage(t)) {
     items.push({ label: t.group ? `Group: ${t.group}…` : 'Put in a group…', run: () => editGroup(id) });
@@ -3858,7 +3926,7 @@ function ticketMenu(id) {
     items.push(t.rewriteFor ? { label: `Cancel the rewrite (${t.rewriteFor})`, run: () => move(t, { rewrite: false }) }
       : { label: 'Agent rewrite: clean it up', run: () => { play('tick'); move(t, { rewrite: true }); toast('An agent will rewrite it; your original stays on the ticket'); } });
   }
-  if (may) items.push({ label: 'Move to trash', danger: true, run: () => { if (expandedId === id) expandedId = null; toTrash(id); } });
+  if (may) items.push({ label: 'Move to trash', danger: true, run: () => toTrash(id) });
   openMenu(t.title, `${MARKS[t.kind]}  ${number(t.id)}${t.from ? '  ·  ' + t.from : ''}`, items);
 }
 function trashMenu(id) {
@@ -4033,9 +4101,9 @@ async function saveDraft() {
 try { const saved = JSON.parse(store.get('td-draft') || 'null'); if (saved) newDraft(saved); } catch {}
 
 // ── The tray's width: drag its edge (desktop) ────────────────────────
-const TRAY_MIN = 260, TRAY_MAX = 900;
+const TRAY_MIN = 260, TRAY_MAX = 4000; // the column itself never leaves less than 120 px of desk (--tray-w)
 function setTrayWidth(px) {
-  const w = Math.round(Math.min(TRAY_MAX, Math.max(TRAY_MIN, px, 0)));
+  const w = Math.round(Math.min(TRAY_MAX, innerWidth - 120, Math.max(TRAY_MIN, px, 0)));
   document.documentElement.style.setProperty('--tray', w + 'px');
   return w;
 }
@@ -4167,6 +4235,9 @@ loadMembers();
 // Text size and ticket width (the Aa button), kept on this browser
 {
   const LOOK = { size: 100, width: 400, volume: 100 };
+  // Up to nearly the whole screen (#163): a ticket can fill a wide monitor
+  const widthMax = () => Math.max(640, Math.floor((innerWidth - 80) / 10) * 10);
+  addEventListener('resize', () => { $('#look-width').max = String(widthMax()); });
   let look = { ...LOOK };
   try { look = { ...LOOK, ...JSON.parse(store.get('td-look') || '{}') }; } catch {}
   const drawLook = () => {
@@ -4174,6 +4245,8 @@ loadMembers();
     if (look.width === LOOK.width) document.documentElement.style.removeProperty('--ticket-width');
     else document.documentElement.style.setProperty('--ticket-width', look.width + 'px');
     $('#look-size').value = look.size; $('#look-size-out').textContent = look.size + '%';
+    $('#look-width').max = String(widthMax());
+    look.width = Math.min(look.width, widthMax());
     $('#look-width').value = look.width; $('#look-width-out').textContent = look.width + ' px';
     volume = look.volume / 100;
     $('#look-volume').value = look.volume; $('#look-volume-out').textContent = look.volume ? look.volume + '%' : 'Muted';
