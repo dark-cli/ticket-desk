@@ -47,6 +47,73 @@ ROLES = ("read", "reply", "create", "own", "all")
 # A desk on this machine is never reached through a proxy from the environment; a remote one may be.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({})) if IS_LOCAL else urllib.request.build_opener()
 SESSION = os.environ.get("TICKET_FROM")  # this session's --from name, sent along for the online board
+# A Claude Code session's own account (ticket join-session): one file per session name, mode 600, holding its join
+# request while the owner decides, then its token. A command run with that --from name (or TICKET_FROM) uses it.
+SESSIONS = Path(os.environ.get("TICKET_DESK_SESSIONS") or CONFIG.parent / "sessions")
+
+
+def session_file(name):
+    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in name).strip(".") or "_"
+    return SESSIONS / f"{safe}.json"
+
+
+def load_session(name):
+    if not name:
+        return {}
+    try:
+        raw = json.loads(session_file(name).read_text())
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) and raw.get("url", "").rstrip("/") == BASE and raw.get("name") == name else {}
+
+
+def save_session(name, data):
+    path = session_file(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.chmod(stat.S_IRWXU)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({"url": BASE, "name": name, **data}, indent=2) + "\n")
+    temp.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    temp.replace(path)
+
+
+def current_token(session=None):
+    """TICKET_DESK_TOKEN, else the session's own token (join-session), else this machine's (join), else none."""
+    if os.environ.get("TICKET_DESK_TOKEN"):
+        return os.environ["TICKET_DESK_TOKEN"]
+    own = load_session(session if session is not None else SESSION)
+    return own.get("token") or TOKEN
+
+
+_collected = {}  # session name -> when its waiting request was last asked about (at most every 3 s)
+
+
+def collect_session(session=None):
+    """A join request still waiting in the session's file: asks once whether the owner allowed it; if so, keeps
+    the token (handed out once). Answers the file's status: none, pending, allowed, refused."""
+    name = session if session is not None else SESSION
+    own = load_session(name)
+    if not own:
+        return "none"
+    if own.get("token"):
+        return "allowed"
+    if time.monotonic() - _collected.get(name, -10) < 3 or not own.get("id"):
+        return own.get("status", "pending")
+    _collected[name] = time.monotonic()
+    request = urllib.request.Request(f"{API}/join/{own['id']}", data=json.dumps({"secret": own.get("secret")}).encode(),
+                                     method="POST", headers={"User-Agent": "ticket-cli", "Content-Type": "application/json"})
+    try:
+        with OPENER.open(request, timeout=10) as response:
+            answer = json.load(response)
+    except (urllib.error.URLError, ConnectionError, TimeoutError, ValueError):
+        return "pending"
+    if answer.get("status") == "accepted" and answer.get("token"):
+        save_session(name, {"token": answer["token"], "account": answer.get("agent", {}).get("name", name)})
+        return "allowed"
+    if answer.get("status") in ("refused", "delivered"):
+        save_session(name, {"status": "refused"})
+        return "refused"
+    return "pending"
 
 USAGE = """usage:
   ticket print KIND "Title" ["Line" ...] [--from NAME] [--group NAME]
@@ -55,8 +122,9 @@ USAGE = """usage:
                                                          (a note); DONE still works and means REPORT. Prints the id
   ticket inbox [--wait] [--peek] [--from NAME]           the owner's unhandled comments, with their tickets
                                                          (--peek: one line per ticket, not counted as shown)
-  ticket reply ID "text" [--attach FILE ...] [--from NAME]
+  ticket reply ID "text" [--attach FILE ...] [--mention NAME ...] [--from NAME]
                                                          answer on the ticket (with files, e.g. a screenshot);
+                                                         --mention puts it in those agents' (or people's) inboxes;
                                                          marks handled the comments inbox showed you; newer ones stay in the inbox
   ticket ack ID [--from NAME]                            mark the comments inbox showed you handled, no reply
   ticket ask ID --json FILE|- [--wait [--timeout SECONDS]] [--from NAME]
@@ -79,9 +147,17 @@ USAGE = """usage:
   ticket online                                          who is online and what they are working on
   ticket join URL --name NAME [--note "why"]             ask a desk to let this machine's agents in; once the
                                                          owner accepts, its token is saved for every command
+  ticket join-session --name NAME [--note "why"] [--no-wait]
+                                                         this Claude Code session asks for its own account; the
+                                                         owner allows or denies it in the desk's Agents panel.
+                                                         Until then its commands are refused ("waiting for the
+                                                         owner to allow NAME"). The token is kept in
+                                                         ~/.config/ticket-desk/sessions/NAME.json; every command
+                                                         run with --from NAME (or TICKET_FROM=NAME) uses it
   ticket whoami                                          which desk, as whom, with what role
 
---from on inbox: only tickets printed with that --from name, or assigned to agent:NAME.
+--from on inbox: only that account's tickets: printed by it or assigned to agent:NAME, and tickets or comments
+that mention it (@NAME).
 --from on any command also shows NAME online on the desk's board (TICKET_FROM sets it once for a session).
 Attachments on the owner's comments are listed with a path on this machine you can open (images too).
 --wait: block until a comment arrives, print it and exit."""
@@ -94,8 +170,10 @@ def fail(message, code=1):
 
 def headers(extra=None):
     h = {"User-Agent": "ticket-cli"}
-    if TOKEN:
-        h["Authorization"] = f"Bearer {TOKEN}"
+    collect_session()
+    token = current_token()
+    if token:
+        h["Authorization"] = f"Bearer {token}"
     if SESSION:
         h["X-Ticket-From"] = SESSION
     return h | (extra or {})
@@ -103,6 +181,9 @@ def headers(extra=None):
 
 def explain(status, detail):
     if status == 403 and detail == "not signed in":
+        if load_session(SESSION).get("token") and not os.environ.get("TICKET_DESK_TOKEN"):
+            return (f"the desk at {BASE} refused {SESSION}'s session token (removed or revoked).\n"
+                    f"Ask again with: ticket join-session --name {SESSION}")
         if TOKEN:
             return (f"the desk at {BASE} refused this machine's token (revoked or unknown).\n"
                     f"Ask again with: ticket join {BASE} --name NAME")
@@ -283,6 +364,7 @@ def load_seen():
 def remember_seen(ticket):
     """This ticket's owner comments were shown: the newest one's id is kept for the next reply or ack"""
     ids = [c["id"] for c in ticket.get("comments", []) if c.get("author") == "owner" and isinstance(c.get("id"), int)]
+    ids += [i for i in ticket.get("pendingForYou", []) if isinstance(i, int)]
     if not ids:
         return
     seen = load_seen()
@@ -302,16 +384,29 @@ def seen_body(number):
 
 def still_new(ticket):
     """Say so when the owner wrote more than was shown: those comments stay in the inbox"""
-    new = [c for c in ticket.get("comments", []) if c.get("author") == "owner" and not c.get("handled")]
+    names = names_of_you()
+    mine = not names or ticket.get("from") in names or (ticket.get("assignee") or {}).get("id") in {f"agent:{n}" for n in names}
+    new = [c for c in ticket.get("comments", [])
+           if (mine and c.get("author") == "owner" and not c.get("handled"))
+           or any(m["kind"] == "agent" and m["name"] in names and not m["handled"] for m in c.get("mentions", []))]
     if new:
         print(f"NOTE: {len(new)} newer comment(s) on #{ticket['id']} you haven't read yet. They stay in your inbox: "
               f"run `ticket inbox --from NAME` and answer them.")
 
 
+def names_of_you():
+    own = load_session(SESSION)
+    return {n for n in (SESSION, own.get("account")) if n}
+
+
 def show_ticket(ticket):
     number = ticket["id"]
     remember_seen(ticket)
-    pending = [c for c in ticket["comments"] if c["author"] == "owner" and not c["handled"]]
+    if "pendingForYou" in ticket:  # the desk says which comments are for this account (its own, or mentioning it)
+        mine = set(ticket["pendingForYou"])
+        pending = [c for c in ticket["comments"] if c["id"] in mine]
+    else:
+        pending = [c for c in ticket["comments"] if c["author"] == "owner" and not c["handled"]]
     bar = "=" * 72
     print(bar)
     opener = ticket.get("openedBy") or {}
@@ -330,6 +425,10 @@ def show_ticket(ticket):
         print(original.get("title", ticket["title"]))
         for line in (original.get("text") or "").split("\n"):
             print(f"  > {line}")
+    elif ticket.get("mentionedYou") and all(c.get("mentions") and any(m["kind"] == "agent" and m["name"] in names_of_you()
+                                                                     for m in c["mentions"]) for c in pending):
+        by = sorted({writer(c) if c["author"] == "owner" else f"AGENT {(c.get('agentName') or 'AN AGENT').upper()}" for c in pending})
+        print(f"{' AND '.join(by)} MENTIONED YOU ON TICKET #{number} ({len(pending)} new)")
     elif ticket.get("assignPending") and not pending:
         print(f"TICKET #{number} WAS ASSIGNED TO YOU ({ticket['assignee']['name']})")
     elif ticket.get("openedBy") and len(pending) == len(ticket["comments"]):
@@ -346,7 +445,9 @@ def show_ticket(ticket):
         if comment.get("kind") == "answer":
             print_answer(comment)
             continue
-        print(f"WRITTEN BY {writer(comment)}, {local_time(comment['createdAt'])}:")
+        by = writer(comment) if comment["author"] == "owner" else f"AGENT {comment.get('agentName') or ''}".strip()
+        tags = ", ".join("@" + m["name"] for m in comment.get("mentions", []))
+        print(f"WRITTEN BY {by}, {local_time(comment['createdAt'])}" + (f" (mentions {tags})" if tags else "") + ":")
         for line in comment["text"].split("\n") if comment["text"] else []:
             print(f"  > {line}")
         if not comment["text"] and not comment.get("files") and ticket["kind"] == "OWNER":
@@ -419,7 +520,8 @@ def cmd_inbox(args):
         # One line per ticket waiting, its newest comment's id: a watcher's view, never counted as shown (so a reply
         # can't mark handled what only the watcher saw)
         for ticket in found:
-            ids = [c["id"] for c in ticket.get("comments", []) if c.get("author") == "owner" and not c.get("handled")]
+            ids = ticket["pendingForYou"] if "pendingForYou" in ticket else \
+                [c["id"] for c in ticket.get("comments", []) if c.get("author") == "owner" and not c.get("handled")]
             print(f"#{ticket['id']} {max(ids) if ids else 'assigned'} {ticket['title']}")
         return
     if not found:
@@ -428,17 +530,29 @@ def cmd_inbox(args):
         show_ticket(ticket)
 
 
+def take_all(args, name):
+    """Every `name VALUE` (and comma-separated values), removed from args."""
+    values = []
+    while (value := take_option(args, name)) is not None:
+        values += [v.strip().lstrip("@") for v in value.split(",") if v.strip()]
+    return values
+
+
 def cmd_reply(args):
     from_option(args)
     attach = take_list(args, "--attach")
+    mentions = take_all(args, "--mention")
     args = only_positional(args)
     if len(args) != 2 and not (attach and len(args) == 1):
         fail(f'reply needs an ID and one quoted text\n{USAGE}', 2)
     number = ticket_id(args[0])
     files = upload(attach) if attach else []
     body = {"text": args[1] if len(args) == 2 else "", "files": files, **seen_body(number)}
+    if mentions:
+        body["mentions"] = mentions
     ticket = call("POST", f"/tickets/{number}/reply", body)
-    print(f"Replied on ticket #{number}" + (f" with {len(files)} file(s)." if files else "."))
+    print(f"Replied on ticket #{number}" + (f" with {len(files)} file(s)" if files else "")
+          + (f", mentioning {', '.join('@' + m for m in mentions)}." if mentions else "."))
     still_new(ticket)
     if ticket["state"] == "trash":
         print(TRASH_NOTE.format(number=number))
@@ -656,17 +770,65 @@ def cmd_join(args):
     fail("no answer in 30 minutes: ask again later.")
 
 
+def cmd_join_session(args):
+    """This session asks the desk for its own account, by name; the owner allows or denies it on the desk."""
+    global SESSION
+    name = take_option(args, "--name") or SESSION
+    note = take_option(args, "--note") or ""
+    no_wait = take_flag(args, "--no-wait")
+    if only_positional(args) or not name:
+        fail(f"join-session needs --name NAME (or TICKET_FROM)\n{USAGE}", 2)
+    SESSION = name
+    own = load_session(name)
+    if own.get("token"):
+        try:
+            me = call("GET", "/whoami", quiet=True)
+        except urllib.error.HTTPError:
+            me = {}  # its token was refused (the account removed or revoked): ask again
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            fail(f"the Ticket Desk server isn't responding at {BASE}")
+        if me.get("kind") == "agent" and me.get("name") == own.get("account", name):
+            print(f"{name} already has its account on {BASE} (role: {me.get('roleName') or me['role']}).")
+            return
+        session_file(name).unlink(missing_ok=True)
+    asked = call("POST", "/join", {"name": name, "machine": socket.gethostname(), "note": note, "kind": "session"})
+    save_session(name, {"id": asked["id"], "secret": asked["secret"], "status": "pending"})
+    print(f"Asked {BASE} for an account for {name}. Waiting for the owner to allow it on the desk (Agents panel)."
+          " Until then this session's commands are refused.")
+    if no_wait:
+        print(f"Its token is collected by the next command run as {name} once he allows it.")
+        return
+    deadline = time.monotonic() + 30 * 60
+    while time.monotonic() < deadline:
+        time.sleep(4)
+        _collected.pop(name, None)
+        status = collect_session(name)
+        if status == "allowed":
+            print(f"Allowed: {name} has its own account. Its token is in {session_file(name)} (only you can read it);"
+                  f" every command run with --from {name} or TICKET_FROM={name} uses it.")
+            return
+        if status == "refused":
+            fail(f"the owner denied {name} (or the request expired).")
+    fail("no answer in 30 minutes: the request still waits; the next command collects the token once he allows it.")
+
+
 def cmd_whoami(args):
+    from_option(args)
     if only_positional(args):
         fail(f"whoami takes no arguments\n{USAGE}", 2)
     me = call("GET", "/whoami")
-    how = "a token" if TOKEN else "no token (this PC)"
-    print(f"{BASE} as {me['name']} ({me['kind']}), role: {me.get('roleName') or me['role']}, with {how}.")
+    how = "its session token" if load_session(SESSION).get("token") and not os.environ.get("TICKET_DESK_TOKEN") \
+        else "a token" if current_token() else "no token (this PC)"
+    if me.get("refused"):
+        print(f"{BASE}: {me['refused']}.")
+        return
+    account = f", {me['account']} account" if me.get("account") else ""
+    print(f"{BASE} as {me['name']} ({me['kind']}{account}), role: {me.get('roleName') or me['role']}, with {how}.")
 
 
 COMMANDS = {"print": cmd_print, "inbox": cmd_inbox, "reply": cmd_reply, "ack": cmd_ack, "ask": cmd_ask, "status": cmd_status,
             "update": cmd_update, "working": cmd_working, "idle": cmd_idle, "state": cmd_state, "assign": cmd_assign, "online": cmd_online,
-            "join": cmd_join, "whoami": cmd_whoami}
+            "join": cmd_join, "join-session": cmd_join_session, "whoami": cmd_whoami}
 
 
 def main():

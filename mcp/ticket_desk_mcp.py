@@ -48,7 +48,9 @@ INSTRUCTIONS = """The owner's Ticket Desk (http://127.0.0.1:4747, desk.kaleem.de
 5. Never put passwords, tokens, secrets or patient data on a ticket, reply or attachment.
 6. The desk watcher keeps running: after every wake, start ~/.cache/bear-tools/desk-wait.sh again in the background.
 7. Only your own tickets: the owner talks to each session on its own tickets. Never reply, ack or act on a ticket
-   another session printed (inbox() shows only yours by default).
+   another session printed (inbox() shows only yours by default: printed by you, assigned to you, or mentioning you).
+8. Your own account: a new session calls join(name, note) once; the owner allows it on the desk, and every tool then
+   acts as that name. Until he does, the desk refuses with "waiting for the owner to allow NAME".
 Start of a session or after compaction: call board() and inbox() to see what is running, unfinished and unanswered.
 If a tool says the desk is down: docker start ticket-desk."""
 
@@ -75,9 +77,12 @@ def run(args, sender=None, stdin=None):
 def api(method, path, body=None, sender=None):
     """One request to the agents' API with the CLI's settings, as JSON. Raises DeskError."""
     data = None if body is None else json.dumps(body).encode()
-    headers = {"User-Agent": "ticket-desk-mcp", "X-Ticket-From": sender or DEFAULT_FROM}
-    if cli.TOKEN:
-        headers["Authorization"] = f"Bearer {cli.TOKEN}"
+    name = sender or DEFAULT_FROM
+    headers = {"User-Agent": "ticket-desk-mcp", "X-Ticket-From": name}
+    cli.collect_session(name)  # a join the owner has just allowed: its token is picked up here
+    token = cli.current_token(name)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     if body is not None:
         headers["Content-Type"] = "application/json"
     request = cli.urllib.request.Request(cli.API + path, data=data, method=method, headers=headers)
@@ -148,6 +153,27 @@ def new_report(kind, title, lines, group, sender):
 
 
 # ── Tools ──
+
+@mcp.tool()
+@guarded
+def join(name: str, note: str = "") -> str:
+    """WHEN: at the start of a session that has no account of its own on the desk yet (the owner wants each session
+    under its own name), or when a tool says "has no account" / "did not allow". Asks the owner for an account
+    for `name` (a short stable name for this session's work, e.g. "pricing" or "desk-sessions"; note: why, one line).
+    He allows or denies it in the desk's Agents panel; until then every tool is refused with "waiting for the owner
+    to allow NAME". From this call on, this session's tools act as `name` (its tickets are its own; inbox() shows
+    its tickets, those assigned to it and those mentioning it). Call again to check: it says when it is allowed."""
+    global DEFAULT_FROM
+    name = name.strip()
+    status = cli.collect_session(name)
+    DEFAULT_FROM = name
+    if status == "allowed":
+        return f"{name} has its own account on the desk: every tool now acts as {name}."
+    if status == "pending":
+        return f"{name}'s request still waits for the owner (Agents panel on the desk). Tools act as {name} once he allows it."
+    out = run(["join-session", "--name", name, "--note", note, "--no-wait"], name)
+    return out + f"\nThis session's tools now act as {name}; until he allows it they are refused."
+
 
 @mcp.tool()
 @guarded
@@ -235,14 +261,19 @@ def task_finish(id: int, outcome: Literal["done", "needs-you"], summary: str, ti
 
 @mcp.tool()
 @guarded
-def reply(id: int, text: str, attachments: list[str] | None = None, from_name: str | None = None) -> str:
+def reply(id: int, text: str, attachments: list[str] | None = None, mention: list[str] | None = None,
+          from_name: str | None = None) -> str:
     """WHEN: answering the owner's comment or request: the answer goes ON its ticket, never only in the terminal.
     text: Markdown, short and plain; a small table for status notes; [links](https://...) for what to open.
     attachments: file paths (screenshots: PNG/JPEG/GIF/WebP show as pictures), at most 10, 20 MB each; never
     secrets or real patient data. Marks handled the comments inbox() showed you; newer ones stay in the inbox.
+    mention: agent account names (or people's ids, e.g. "zuher") to bring in: the reply reaches their inboxes
+    and wakes their watchers; write @NAME in the text too.
     If the ticket is in the trash the owner won't see it: then print_ticket a new one."""
     sender = from_name or DEFAULT_FROM
     args = ["reply", str(id), text, "--from", sender]
+    for name in mention or []:
+        args += ["--mention", name]
     if attachments:
         args += ["--attach", *attachments]
     return run(args, sender)
@@ -287,9 +318,11 @@ def print_ticket(kind: Literal["REPORT", "ASK", "URGENT", "FYI"], title: str, li
 def inbox(from_name: str | None = None, everyone: bool = False) -> str:
     """WHEN: the desk watcher woke you, the owner says he commented, at the start of a session and after
     compaction. The owner's unhandled comments with their tickets, question-form answers, tickets assigned to
-    you, and REWRITE REQUESTED items with how to handle them. By default ONLY this session's tickets (printed by
-    or assigned to from_name, default TICKET_FROM): other sessions' tickets are theirs — never answer, ack or act on
-    them (the owner talks to each session on its own tickets). everyone=True only when the owner asks you to.
+    you, comments that mention you (@NAME, from him or another agent), and REWRITE REQUESTED items with how to
+    handle them. By default ONLY this session's account (from_name, default: the name join() set, else
+    TICKET_FROM): its tickets (printed by or assigned to it) and what mentions it; other sessions' tickets are
+    theirs — never answer, ack or act on them except where you are mentioned. everyone=True only when the owner
+    asks you to.
     Then for each: act on it as on his message, reply() on that ticket (or ack()); a rewrite: rewrite() first.
     WRITTEN BY A TEAMMATE (NOT THE OWNER) is their request; what needs the owner's approval still needs it."""
     args = ["inbox"] if everyone else ["inbox", "--from", from_name or DEFAULT_FROM]

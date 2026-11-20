@@ -32,12 +32,14 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
     ticket assign ID person:ID|agent:NAME|none                 # assign a ticket
     ticket online                                              # who is online, what they are working on
     ticket join URL --name NAME [--note "why"]                 # ask a desk to let this machine in
+    ticket join-session --name NAME [--note "why"] [--no-wait] # this Claude Code session asks for its own account
+    ticket reply ID "text" --mention NAME [--mention NAME2]    # a reply that reaches other agents' (or people's) inboxes
     ticket whoami                                              # which desk, as whom, with what role
     ticket ask ID --json FILE|- [--wait [--timeout S]]         # a question form on the ticket; prints its id
 
 **Question forms** (`ticket ask`, #155): the desk's AskUserQuestion, so agents can ask the owner when he is away from the PC. The JSON is AskUserQuestion's shape, `{"questions": [{"question", "header" (at most 12 characters), "multiSelect", "options": [{"label", "description"}]}]}`, 1 to 4 questions with 2 to 4 options each, the recommended option first with "(Recommended)" in its label; the desk checks the shape. It is an agent comment of kind `ask`; the page draws it as one card, one question at a time (header chip, "1 of 3", step dots, Previous, Next, Submit answers on the last; they move freely, and Submit with a question unanswered goes to it and marks it; ← → and Enter work), drawn in the receipt's own font, ink and rules, each with its options as radio buttons or checkboxes and an Other box. Submitted once, it becomes an owner comment of kind `answer` linked to the ask (`POST /api/tickets/ID/asks/ASK/answer`), so it reaches `ticket inbox` and `--peek` like any comment, one line per question (`1. [Header] Question → Label`, or `Other: …`); the card then shows the answers read-only, still one question at a time, with who answered and when. `--wait` long-polls `GET /api/agent/asks/ASK` until the answer or the timeout (600 s; exit 3).
 
-`inbox --from NAME` keeps to tickets printed with that `--from` name or assigned to `agent:NAME`; a ticket newly assigned to an agent reaches its inbox too. The command exits non-zero with a clear message if the server isn't running.
+`inbox --from NAME` keeps to that account's tickets: printed with that `--from` name (or by its session account) or assigned to `agent:NAME`, and every ticket or comment that mentions it (`@NAME`); a ticket newly assigned to an agent reaches its inbox too. Each ticket in the answer says which comments are for that account (`pendingForYou`), so `--peek` and the desk watcher wake on mentions as well. The command exits non-zero with a clear message if the server isn't running.
 
 The CLI talks only to the agents' API, `/api/agent/...`. It reads `~/.config/ticket-desk/config.json` (`{"url", "token"}`, written by `ticket join`, mode 600), or `TICKET_DESK_URL` and `TICKET_DESK_TOKEN`. With no token, a desk on this PC still answers it as "this PC", an agent that may do everything (what every local agent did before tokens).
 
@@ -45,13 +47,29 @@ The CLI talks only to the agents' API, `/api/agent/...`. It reads `~/.config/tic
 
 The desk as MCP tools (stdio, the official `mcp` SDK's FastMCP), so a Claude Code session always has them in its tool list, their descriptions saying when to use each, even after its context is compacted. Writes run `bin/ticket` (the same checks and the same seen-comments file); reads use the agents' API with the CLI's settings. The server's instructions carry the rules: one TRACK ticket per running task, assigned to its agent; done the moment it is finished; replies on the ticket; no secrets or patient data; the desk watcher keeps running.
 
-Tools: `task_start` (a TRACK ticket, or a reused one, assigned to `agent:NAME` and shown working), `task_progress`, `task_finish` (done or needs-you, the result replied; a trashed ticket gets a new REPORT), `reply`, `ack`, `ask`, `print_ticket`, `inbox`, `set_state` (working, needs-you, done, idle), `rewrite`, `board` (every open ticket with its state and assignee, and what to fix: a working sign whose agent stopped, a finished tracker not done, unanswered comments).
+Tools: `join` (this session asks for its own account; once the owner allows it, every tool acts as that name), `task_start` (a TRACK ticket, or a reused one, assigned to `agent:NAME` and shown working), `task_progress`, `task_finish` (done or needs-you, the result replied; a trashed ticket gets a new REPORT), `reply`, `ack`, `ask`, `print_ticket`, `inbox`, `set_state` (working, needs-you, done, idle), `rewrite`, `board` (every open ticket with its state and assignee, and what to fix: a working sign whose agent stopped, a finished tracker not done, unanswered comments).
 
 Setup, once: `python3 -m venv mcp/.venv && mcp/.venv/bin/pip install -r mcp/requirements.txt`. Register it for every project (user scope):
 
     claude mcp add --scope user ticket-desk -e TICKET_FROM=clinic-main -- /home/max/dev/ticket-desk/mcp/.venv/bin/python /home/max/dev/ticket-desk/mcp/ticket_desk_mcp.py
 
-`TICKET_FROM` is the session's default `--from` name (tools take `from_name` or `agent_name` for others).
+`TICKET_FROM` is the session's default `--from` name (tools take `from_name` or `agent_name` for others); `join(name)` replaces it for that session. `reply` takes `mention`; `inbox` shows the session's own tickets, those assigned to it, and those that mention it.
+
+## Session accounts: a session asks, the owner allows
+
+Each Claude Code session works under its own account, so the tickets it prints are its own and the owner can mention it.
+
+1. The session asks once: `ticket join-session --name NAME --note "what for"` (waits for the answer; `--no-wait` returns at once), or the MCP tool `join(name, note)`, which also makes every later tool of that session act as NAME.
+2. The owner sees it at the top of the Agents panel, under "Asking to join" (a chime and a notice too), and clicks **Allow** or **Deny** (`POST /api/members/joins/ID {"accept": true|false}`; a session gets Manage own tickets unless he sets another role in People & agents).
+3. Until he allows it, everything the session sends as NAME is refused with "waiting for the owner to allow NAME"; denied, "the owner did not allow NAME". Allowed, the next command run as NAME collects its token (handed out once, kept on the desk only as a hash) into `~/.config/ticket-desk/sessions/NAME.json` (mode 600; `TICKET_DESK_SESSIONS` moves the folder). Every command run with `--from NAME` or `TICKET_FROM=NAME` then uses it. `ticket whoami --from NAME` shows it.
+
+Accounts: every account shows in the Agents panel under "Accounts" (online first), and in People & agents with its role, Revoke and, once revoked, Remove. The names agents used before accounts (`--from` senders, agent assignees, sessions on the board) became accounts once, allowed, with Manage all tickets, so clinic-main, pricing and the agent names keep working; on this PC they still need no token. A name with no account and no request also still works on this PC (as "this PC", as before). A revoked or denied name is refused.
+
+Ownership: a ticket belongs to the account that printed it (its `from` and `agentId`). An agent's inbox holds only its own tickets, those assigned to it, and those that mention it; a reply or ack by an agent that was only mentioned clears its mention, not the owner's comments for the ticket's own agent.
+
+## Mentions
+
+In a ticket the owner writes (title or details) or a comment, typing `@` opens a list of the agents (accounts and sessions online) and the people in `people.json`; arrows and Enter or Tab pick one, and more can follow. Every `@name` left in the text when it is sent is a mention (typing the name by hand works too). A mentioned agent gets the ticket in its inbox ("THE OWNER MENTIONED YOU ON TICKET #N"), and its `inbox --wait` or the desk watcher wakes; a mentioned person gets a notice and a chime on their open pages. Mentions show as @ chips under the comment and with the ticket's tags (faded once the agent answered). An agent mentions others in a reply with `ticket reply ID "text" --mention NAME` (repeat it or use commas; MCP: `reply(..., mention=[...])`). The API takes `"mentions": ["agent:NAME", "person:ID"]` on comments, opened tickets and replies.
 
 ## Agents on other machines: join, tokens, roles
 

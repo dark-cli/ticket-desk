@@ -138,6 +138,17 @@ CREATE TABLE IF NOT EXISTS roles (
   member TEXT PRIMARY KEY,         -- person:<people.json id>
   role TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mentions (  -- an @ in a comment: the account or person it names gets it in their inbox
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  member TEXT NOT NULL,            -- agent:<account name> or person:<people.json id>
+  by TEXT NOT NULL DEFAULT '',     -- who wrote it: person:<id> or agent:<name>
+  created_at TEXT NOT NULL,
+  handled INTEGER NOT NULL DEFAULT 0   -- the mentioned agent replied or acked
+);
+CREATE INDEX IF NOT EXISTS mentions_ticket ON mentions(ticket_id);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- one-time migrations done
 """
 
 
@@ -259,7 +270,10 @@ class Desk:
                                     ("tickets", "agent_state_by", "TEXT"), ("tickets", "agent_state_at", "TEXT"),
                                     # A question form (#155): an agent's comment of kind 'ask' holds its questions in
                                     # data; the owner's 'answer' holds the answers and points at its ask (ask_id)
-                                    ("comments", "kind", "TEXT"), ("comments", "data", "TEXT"), ("comments", "ask_id", "INTEGER")):
+                                    ("comments", "kind", "TEXT"), ("comments", "data", "TEXT"), ("comments", "ask_id", "INTEGER"),
+                                    # Accounts: a machine (ticket join) or a Claude Code session (ticket join-session)
+                                    ("agents", "kind", "TEXT NOT NULL DEFAULT 'machine'"),
+                                    ("joins", "kind", "TEXT NOT NULL DEFAULT 'machine'")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -267,6 +281,44 @@ class Desk:
         # One answer per ask, even if two pages submit at once
         self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS comments_one_answer ON comments(ask_id) WHERE ask_id IS NOT NULL")
         self.db.commit()
+        self._migrate_accounts(path)
+
+    def _migrate_accounts(self, path):
+        """Once: every name agents used before accounts (--from senders, agent assignees, sessions on the board,
+        who set a state or was asked to rewrite) becomes a session account, allowed, Manage all tickets (what
+        "this PC" could do), so it keeps working. A backup is taken first (desk.sqlite3.bak-sessions)."""
+        if self.db.execute("SELECT 1 FROM meta WHERE key = 'accounts-v1'").fetchone():
+            return
+        backup = path.with_name(path.name + ".bak-sessions")
+        if not backup.exists():
+            with sqlite3.connect(backup) as copy:
+                self.db.backup(copy)
+        names = set()
+        for (n,) in self.db.execute(
+                "SELECT sender FROM tickets WHERE sender != '' UNION SELECT substr(assignee, 7) FROM tickets"
+                " WHERE assignee LIKE 'agent:%' UNION SELECT session FROM presence WHERE agent = 'this PC'"
+                " UNION SELECT agent_state_by FROM tickets WHERE agent_state_by IS NOT NULL"
+                " UNION SELECT rewrite_for FROM tickets WHERE rewrite_for IS NOT NULL"):
+            try:
+                names.add(self.clean_name(n))
+            except BadRequest:
+                pass
+        names.discard("this PC")
+        with self.db:
+            for n in sorted(names):
+                self.db.execute("INSERT OR IGNORE INTO agents (name, role, machine, created_at, kind) VALUES (?, 'all', 'this PC', ?, 'session')",
+                                (n, now()))
+            self.db.execute("INSERT INTO meta (key, value) VALUES ('accounts-v1', ?)", (now(),))
+        log.info("accounts: %d names from before kept as session accounts", len(names))
+
+    def rekey_presence(self):
+        """A session on this PC that now has an account shows under it, not under "this PC" (idempotent)."""
+        with self.db:
+            for (n,) in self.db.execute("SELECT name FROM agents WHERE revoked = 0").fetchall():
+                if self.db.execute("SELECT 1 FROM presence WHERE agent = ? AND session = ?", (n, n)).fetchone():
+                    self.db.execute("DELETE FROM presence WHERE agent = 'this PC' AND session = ?", (n,))
+                else:
+                    self.db.execute("UPDATE presence SET agent = ? WHERE agent = 'this PC' AND session = ?", (n, n))
 
     @staticmethod
     def _who(person_id):
@@ -276,18 +328,90 @@ class Desk:
             return {"person": person_id, "name": None, "byOwner": not person_id}
         return {"person": person["id"], "name": person["name"], "byOwner": bool(person.get("owner"))}
 
-    def _comments(self, ticket_id):
+    def _comments(self, ticket_id, mentions=None):
         rows = self.db.execute("SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,)).fetchall()
         files = {}
         for f in self.db.execute("SELECT * FROM files WHERE ticket_id = ? AND comment_id IS NOT NULL ORDER BY id", (ticket_id,)):
             files.setdefault(f["comment_id"], []).append(self._file(f))
+        named = {}
+        for m in mentions if mentions is not None else self._mentions(ticket_id):
+            named.setdefault(m["commentId"], []).append(m)
         return [
             {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"]),
-             "files": files.get(c["id"], []),
+             "files": files.get(c["id"], []), "mentions": named.get(c["id"], []),
              **({"kind": c["kind"], "data": json.loads(c["data"]) if c["data"] else None, "askId": c["ask_id"]} if c["kind"] else {}),
              **(self._who(c["person"]) if c["author"] == "owner" else {"agentName": self._agent_name(c["agent_id"])})}
             for c in rows
         ]
+
+    def _member(self, value):
+        """agent:<name> or person:<id> as the page and CLI show it."""
+        kind, _, key = value.partition(":")
+        if kind == "person":
+            person = people.get(key)
+            return {"id": value, "kind": "person", "name": person["name"] if person else key}
+        return {"id": value, "kind": "agent", "name": key}
+
+    def _mentions(self, ticket_id):
+        return [self._member(m["member"]) | {"commentId": m["comment_id"], "handled": bool(m["handled"]), "by": m["by"]}
+                for m in self.db.execute("SELECT * FROM mentions WHERE ticket_id = ? ORDER BY id", (ticket_id,))]
+
+    def clean_mentions(self, value):
+        """A comment's mentions: agent:<name>, person:<id>, or a bare name (an account's, else a person's id or
+        first name). Answers the members, each once."""
+        if value is None or value == []:
+            return []
+        if not isinstance(value, list) or len(value) > 20 or not all(isinstance(v, str) for v in value):
+            raise BadRequest("mentions must be a list of at most 20 names (agent:NAME or person:ID)")
+        out = []
+        for raw in value:
+            raw = raw.strip().lstrip("@")
+            kind, sep, key = raw.partition(":")
+            if not sep:
+                key = raw
+                person = people.get(key) or next((p for p in people.load()
+                                                  if p["name"].split()[0].lower() == key.lower()), None)
+                kind = "person" if person and not self.account(key) else "agent"
+                if kind == "person":
+                    key = person["id"]
+            if kind == "person":
+                if not people.get(key):
+                    raise BadRequest(f"no one called {key!r} is on the desk")
+                member = f"person:{key}"
+            elif kind == "agent":
+                name = self.clean_name(key, "a mentioned agent's name")
+                state, _ = self.account_state(name)
+                if state in ("revoked", "denied"):
+                    raise BadRequest(f"{name} is not allowed on the desk")
+                member = f"agent:{name}"
+            else:
+                raise BadRequest("a mention must be agent:NAME or person:ID")
+            if member not in out:
+                out.append(member)
+        return out
+
+    def _add_mentions(self, ticket_id, comment_id, members, by):
+        """In the caller's transaction."""
+        for m in members:
+            self.db.execute("INSERT INTO mentions (ticket_id, comment_id, member, by, created_at) VALUES (?,?,?,?,?)",
+                            (ticket_id, comment_id, m, by, now()))
+
+    # ── Accounts: who an agent name is ──
+    def account(self, name):
+        return self.db.execute("SELECT * FROM agents WHERE name = ?", (name,)).fetchone() if name else None
+
+    def account_state(self, name):
+        """allowed (an account), revoked, pending (asked to join, waiting for the owner), denied (the owner said no),
+        or unknown (a name with no account: on this PC it still works, as before accounts)."""
+        row = self.account(name)
+        if row is not None:
+            return ("revoked" if row["revoked"] else "allowed"), row
+        ask = self.db.execute("SELECT status FROM joins WHERE name = ? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+        if ask is not None and ask["status"] == "pending":
+            return "pending", None
+        if ask is not None and ask["status"] == "refused":
+            return "denied", None
+        return "unknown", None
 
     def _agent_name(self, agent_id):
         if not agent_id:
@@ -386,6 +510,7 @@ class Desk:
             stray.unlink(missing_ok=True)
 
     def _shape(self, row):
+        mentions = self._mentions(row["id"])
         return {
             "id": row["id"], "kind": row["kind"], "title": row["title"], "lines": json.loads(row["lines"]),
             "from": row["sender"], "createdAt": row["created_at"], "state": row["state"],
@@ -394,7 +519,8 @@ class Desk:
             "pos": row["pos"],
             "assignee": self._assignee(row["assignee"]), "assignPending": bool(row["assign_pending"]),
             "agentId": row["agent_id"], "agentName": self._agent_name(row["agent_id"]),
-            "comments": self._comments(row["id"]),
+            "comments": self._comments(row["id"], mentions),
+            "mentions": mentions,
             **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" or row["opened_by"] else {}),
             # Agent rewrite: who is asked to clean it up, and what the person first wrote (kept, never lost)
             # What the agent last said of it: working, needs (needs you) or done; cleared when a person comments
@@ -446,6 +572,7 @@ class Desk:
         assignee = self.clean_assignee(body.get("assignee"))
         # Its kind is the person's pick on the ticket (a request to an agent unless they say urgent, ask...)
         kind = norm_kind(body.get("kind"), "OWNER", owner_ok=True)
+        mentions = self.clean_mentions(body.get("mentions"))
         rewrite_for = original = None
         if body.get("rewrite"):
             rewrite_for = self._rewrite_target(assignee, to)
@@ -461,6 +588,7 @@ class Desk:
                 (cur.lastrowid, text, now(), person),
             )
             self._attach(uploads, cur.lastrowid, note.lastrowid)
+            self._add_mentions(cur.lastrowid, note.lastrowid, mentions, f"person:{person}" if person else "person:")
         return self.get(cur.lastrowid)
 
     @staticmethod
@@ -561,12 +689,14 @@ class Desk:
         self.get(ticket_id)
         uploads = self._check_uploads(file_ids(body))
         text = clean_text(body.get("text"), "comment", empty_ok=bool(uploads))
+        mentions = self.clean_mentions(body.get("mentions"))
         with self.db:
             cur = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
                 (ticket_id, text, now(), person),
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
+            self._add_mentions(ticket_id, cur.lastrowid, mentions, f"person:{person}" if person else "person:")
             # A person's word answers whatever the agent said of it ("needs you", "done"): it is theirs to act on again
             self.db.execute("UPDATE tickets SET agent_state = NULL WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
@@ -604,6 +734,50 @@ class Desk:
                             (state, by, now(), ticket_id))
         return self.get(ticket_id)
 
+    @staticmethod
+    def actor_names(who):
+        """The agent names a caller answers to: its --from session and its account's name (none: "this PC" with no
+        --from, which sees and handles everything, as before accounts)."""
+        if who is None or who.kind != "agent":
+            return set()
+        names = {who.session} if who.session and who.session != "this PC" else set()
+        if who.id is not None:
+            names.add(who.name)
+        return names
+
+    def mine(self, ticket, who):
+        """A ticket is an agent's own when it printed it (its --from name, or its session account), or it is
+        assigned to it. A caller with no name owns them all, as before accounts."""
+        names = self.actor_names(who)
+        if not names:
+            return True
+        return ticket["from"] in names or (ticket["assignee"] or {}).get("id") in {f"agent:{n}" for n in names} \
+            or (who.id is not None and ticket["agentId"] == who.id and self.is_session(who))
+
+    def is_session(self, who):
+        row = self.db.execute("SELECT kind FROM agents WHERE id = ?", (who.id,)).fetchone() if who.id else None
+        return bool(row) and row["kind"] == "session"
+
+    def handle(self, ticket_id, who, rewrite_too=False, up_to=None):
+        """A reply or ack by an agent: its own mentions on the ticket are handled; the owner's comments too when the
+        ticket is its own (an agent that was only mentioned leaves them for the ticket's agent)."""
+        names = self.actor_names(who)
+        t = self.get(ticket_id)
+        mentioned = False
+        if names:
+            members = [f"agent:{n}" for n in names]
+            marks = ",".join("?" * len(members))
+            mentioned = self.db.execute(f"SELECT 1 FROM mentions WHERE ticket_id = ? AND handled = 0 AND member IN ({marks})",
+                                        [ticket_id, *members]).fetchone() is not None
+            with self.db:
+                self.db.execute(f"UPDATE mentions SET handled = 1 WHERE ticket_id = ? AND member IN ({marks})"
+                                + (" AND (comment_id IS NULL OR comment_id <= ?)" if up_to is not None else ""),
+                                [ticket_id, *members] + ([up_to] if up_to is not None else []))
+        # Only mentioned on another agent's ticket: the owner's comments stay waiting for that agent
+        if not mentioned or self.mine(t, who) or (t["rewriteFor"] and t["rewriteFor"] in names):
+            return self.mark_handled(ticket_id, rewrite_too=rewrite_too, up_to=up_to)
+        return self.get(ticket_id)
+
     def mark_handled(self, ticket_id, rewrite_too=False, up_to=None):
         """The owner's comments handled — only up to the comment id `up_to` when given: the newest the agent was shown.
         A comment that came after it stays unhandled, so the agent's inbox still wakes for it (2026-11-15: a reply
@@ -630,13 +804,16 @@ class Desk:
         self.get(ticket_id)
         uploads = self._check_uploads(file_ids(body))
         text = clean_text(body.get("text"), "reply", empty_ok=bool(uploads))
-        self.mark_handled(ticket_id, up_to=seen_up_to(body))
+        mentions = self.clean_mentions(body.get("mentions"))
+        self.handle(ticket_id, who, up_to=seen_up_to(body))
         with self.db:
             cur = self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, handled, agent_id) VALUES (?,'agent',?,?,1,?)",
                 (ticket_id, text, now(), who.id if who and who.kind == "agent" else None),
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
+            by = who.session if who and who.kind == "agent" else ""
+            self._add_mentions(ticket_id, cur.lastrowid, [m for m in mentions if m != f"agent:{by}"], f"agent:{by}")
         return self.get(ticket_id)
 
     # ── Question forms (#155): an agent asks (like AskUserQuestion), a person answers once from the page ──
@@ -688,26 +865,42 @@ class Desk:
         return self.get(ticket_id)
 
     def inbox(self, sender=None, who=None):
-        """Tickets with comments the agent hasn't handled (on its own tickets with --from), and tickets newly
-        assigned to it (to agent:<its --from> or agent:<its token's name>)."""
+        """What an agent must answer. With a name (its --from, or its session account): the owner's unhandled
+        comments on its own tickets (printed by it or assigned to it), tickets newly assigned to it, rewrites asked
+        of it, and every ticket or comment that mentions it. Each ticket says which comments are for it
+        (pendingForYou). With no name ("this PC" with no --from): everyone's, as before accounts."""
         unhandled = """EXISTS (SELECT 1 FROM comments c
                        WHERE c.ticket_id = t.id AND c.author = 'owner' AND c.handled = 0)"""
-        names = [f"agent:{n}" for n in {sender, who.name if who and who.kind == "agent" else None} if n]
-        if sender:
-            query = f"({unhandled} AND (t.sender = ? OR t.assignee = ?))"
-            args = [sender, f"agent:{sender}"]
-        else:
-            query, args = unhandled, []
-        if names:
-            query += f" OR (t.assign_pending = 1 AND t.assignee IN ({','.join('?' * len(names))}))"
-            args += names
-            plain = [n.split(":", 1)[1] for n in names]
-            query += f" OR t.rewrite_for IN ({','.join('?' * len(plain))})"
-            args += plain
-        elif not sender:
-            query += " OR t.assign_pending = 1 OR t.rewrite_for IS NOT NULL"
-        rows = self.db.execute(f"SELECT * FROM tickets t WHERE {query} ORDER BY t.id", args).fetchall()
-        return [self._shape(r) for r in rows]
+        names = set(filter(None, {sender})) | self.actor_names(who)
+        if not names:
+            rows = self.db.execute(f"SELECT * FROM tickets t WHERE {unhandled} OR t.assign_pending = 1"
+                                   " OR t.rewrite_for IS NOT NULL ORDER BY t.id").fetchall()
+            return [self._shape(r) for r in rows]
+        plain = sorted(names)
+        members = [f"agent:{n}" for n in plain]
+        marks = ",".join("?" * len(plain))
+        own = f"(t.sender IN ({marks}) OR t.assignee IN ({marks})"
+        args = [*plain, *members]
+        session_id = who.id if who is not None and who.kind == "agent" and who.id is not None and self.is_session(who) else None
+        if session_id is not None:
+            own += " OR t.agent_id = ?"
+            args.append(session_id)
+        own += ")"
+        query = (f"({unhandled} AND {own}) OR (t.assign_pending = 1 AND t.assignee IN ({marks}))"
+                 f" OR t.rewrite_for IN ({marks})"
+                 f" OR EXISTS (SELECT 1 FROM mentions m WHERE m.ticket_id = t.id AND m.handled = 0 AND m.member IN ({marks}))")
+        args += [*members, *plain, *members]
+        out = []
+        for r in self.db.execute(f"SELECT * FROM tickets t WHERE {query} ORDER BY t.id", args).fetchall():
+            t = self._shape(r)
+            mine = t["from"] in names or (t["assignee"] or {}).get("id") in members \
+                or (session_id is not None and t["agentId"] == session_id)
+            mentioned = {m["commentId"] for m in t["mentions"] if m["id"] in members and not m["handled"]}
+            t["pendingForYou"] = [c["id"] for c in t["comments"]
+                                  if c["id"] in mentioned or (mine and c["author"] == "owner" and not c["handled"])]
+            t["mentionedYou"] = bool(mentioned)
+            out.append(t)
+        return out
 
     # ── Agents: join requests, tokens, roles ──
     def agent_by_token(self, token):
@@ -722,7 +915,7 @@ class Desk:
     def _agent(row):
         return {"id": row["id"], "name": row["name"], "role": row["role"], "machine": row["machine"],
                 "createdAt": row["created_at"], "lastSeen": row["last_seen"], "revoked": bool(row["revoked"]),
-                "joined": row["token_hash"] is not None}
+                "joined": row["token_hash"] is not None, "kind": row["kind"]}
 
     def agents(self):
         return [self._agent(r) for r in self.db.execute("SELECT * FROM agents ORDER BY name")]
@@ -753,15 +946,22 @@ class Desk:
         name = self.clean_name(body.get("name"))
         machine = clean_text(body.get("machine"), "machine", empty_ok=True)[:80]
         note = clean_text(body.get("note"), "note", empty_ok=True)[:300]
-        taken = self.db.execute("SELECT 1 FROM agents WHERE name = ? AND revoked = 0", (name,)).fetchone()
-        if taken:
+        kind = body.get("kind") or "machine"
+        if kind not in ("machine", "session"):
+            raise BadRequest("kind must be machine or session")
+        taken = self.db.execute("SELECT * FROM agents WHERE name = ? AND revoked = 0", (name,)).fetchone()
+        # A session may ask for its token under a name it used before accounts (an account with no token yet)
+        if taken and not (kind == "session" and taken["token_hash"] is None):
             raise BadRequest(f"an agent called {name!r} is already on the desk: pick another --name")
         if self.db.execute("SELECT COUNT(*) FROM joins WHERE status = 'pending'").fetchone()[0] >= MAX_PENDING_JOINS:
             raise BadRequest("too many join requests are waiting: ask the owner to answer them first")
         secret = secrets.token_urlsafe(24)
         with self.db:
-            cur = self.db.execute("INSERT INTO joins (name, machine, note, secret_hash, created_at) VALUES (?,?,?,?,?)",
-                                  (name, machine, note, hash_secret(secret), now()))
+            # Asking again under the same name replaces the request still waiting (its secret may be lost)
+            self.db.execute("UPDATE joins SET status = 'refused', decided_at = ? WHERE name = ? AND status = 'pending'",
+                            (now(), name))
+            cur = self.db.execute("INSERT INTO joins (name, machine, note, secret_hash, created_at, kind) VALUES (?,?,?,?,?,?)",
+                                  (name, machine, note, hash_secret(secret), now(), kind))
         return {"id": cur.lastrowid, "secret": secret, "status": "pending"}
 
     def poll_join(self, join_id, secret):
@@ -780,7 +980,8 @@ class Desk:
 
     def joins(self):
         self._expire_joins()
-        return [{"id": r["id"], "name": r["name"], "machine": r["machine"], "note": r["note"], "createdAt": r["created_at"]}
+        return [{"id": r["id"], "name": r["name"], "machine": r["machine"], "note": r["note"], "createdAt": r["created_at"],
+                 "kind": r["kind"]}
                 for r in self.db.execute("SELECT * FROM joins WHERE status = 'pending' ORDER BY id")]
 
     def answer_join(self, join_id, body):
@@ -791,19 +992,21 @@ class Desk:
             with self.db:
                 self.db.execute("UPDATE joins SET status = 'refused', decided_at = ? WHERE id = ?", (now(), join_id))
             return None
-        role = self.clean_role(body.get("role") or AGENT_DEFAULT_ROLE)
         name = self.clean_name(body.get("name") or row["name"])
         old = self.db.execute("SELECT * FROM agents WHERE name = ?", (name,)).fetchone()
-        if old and not old["revoked"]:
+        reuse = old and not old["revoked"] and row["kind"] == "session" and old["token_hash"] is None
+        if old and not old["revoked"] and not reuse:
             raise BadRequest(f"an agent called {name!r} is already on the desk")
+        # A name used before accounts keeps its role unless the owner picks one
+        role = self.clean_role(body.get("role") or (old["role"] if reuse else AGENT_DEFAULT_ROLE))
         with self.db:
-            if old:  # a revoked agent of that name comes back with a new token
-                self.db.execute("UPDATE agents SET role = ?, machine = ?, token_hash = NULL, revoked = 0 WHERE id = ?",
-                                (role, row["machine"], old["id"]))
+            if old:  # a revoked agent of that name comes back with a new token (or a session takes its old name's)
+                self.db.execute("UPDATE agents SET role = ?, machine = ?, token_hash = NULL, revoked = 0, kind = ? WHERE id = ?",
+                                (role, row["machine"], row["kind"], old["id"]))
                 agent_id = old["id"]
             else:
-                agent_id = self.db.execute("INSERT INTO agents (name, role, machine, created_at) VALUES (?,?,?,?)",
-                                           (name, role, row["machine"], now())).lastrowid
+                agent_id = self.db.execute("INSERT INTO agents (name, role, machine, created_at, kind) VALUES (?,?,?,?,?)",
+                                           (name, role, row["machine"], now(), row["kind"])).lastrowid
             self.db.execute("UPDATE joins SET status = 'accepted', role = ?, agent_id = ?, decided_at = ? WHERE id = ?",
                             (role, agent_id, now(), join_id))
         return self._agent(self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone())
@@ -838,6 +1041,18 @@ class Desk:
             self.db.execute("UPDATE agents SET role = ?, revoked = ?, token_hash = CASE WHEN ? THEN NULL ELSE token_hash END WHERE id = ?",
                             (role, revoked, revoked, agent_id))
         return self._agent(self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone())
+
+    def remove_agent(self, agent_id):
+        """The owner removes an account for good (its tickets stay, under their --from name)."""
+        row = self.db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone()
+        if row is None:
+            raise NotFound("no such agent")
+        with self.db:
+            self.db.execute("DELETE FROM joins WHERE agent_id = ? OR name = ?", (agent_id, row["name"]))
+            self.db.execute("DELETE FROM mentions WHERE member = ?", (f"agent:{row['name']}",))
+            self.db.execute("DELETE FROM presence WHERE agent = ?", (row["name"],))
+            self.db.execute("DELETE FROM agents WHERE id = ?", (agent_id,))
+        return row["name"]
 
     def person_role(self, person):
         if person.get("owner"):
@@ -912,9 +1127,13 @@ class Presence:
         self.written = {}
 
     def load(self):
+        """From the database (at start, and after accounts change who a session is under); waits in flight are kept."""
+        old, self.sessions = self.sessions, {}
         for r in desk.db.execute("SELECT * FROM presence"):
-            self.sessions[(r["agent"], r["session"])] = {"agent": r["agent"], "session": r["session"], "last": r["last"],
-                                                         "waiting": 0, "working": json.loads(r["working"]) if r["working"] else None}
+            key = (r["agent"], r["session"])
+            self.sessions[key] = {"agent": r["agent"], "session": r["session"], "last": r["last"],
+                                  "waiting": old.get(key, {}).get("waiting", 0),
+                                  "working": json.loads(r["working"]) if r["working"] else None}
 
     def _save(self, entry, force=True):
         key = (entry["agent"], entry["session"])
@@ -1203,7 +1422,22 @@ async def authorised(request):
         owner = people.owner()
         request["person"] = owner["id"] if owner else None  # this PC is the owner's
         if agent_path:  # the ticket command on this PC with no token, as before tokens
-            who = Who("agent", None, "this PC", "all", session=session_name(request) or "this PC")
+            name = session_name(request)
+            state, row = desk.account_state(name) if name else ("unknown", None)
+            if state == "allowed":  # a session account: its own tickets, its role
+                who = Who("agent", row["id"], row["name"], row["role"], session=name)
+                if not row["last_seen"] or row["last_seen"][:16] != now()[:16]:
+                    desk.touch_agent(row["id"])
+            elif state in ("pending", "denied", "revoked"):
+                request["refusal"] = {
+                    "pending": f"waiting for the owner to allow {name} (he answers in the desk's Agents panel)",
+                    "denied": f"the owner did not allow {name} on the desk; ask again with: ticket join-session --name {name}",
+                    "revoked": f"{name} was removed from the desk by the owner",
+                }[state]
+                request["who"] = Who("agent", None, name, "read", session=name)
+                return True, None
+            else:
+                who = Who("agent", None, "this PC", "all", session=name or "this PC")
             if presence.seen(who) and hub:
                 asyncio.get_running_loop().create_task(hub.push_presence())
         else:
@@ -1239,6 +1473,8 @@ async def guard(request, handler):
     if request.host not in allowed_hosts():
         return json_response({"error": "wrong host"}, 403)
     who = request.get("who")
+    if request.get("refusal") and not request.path.startswith(AGENT_PREFIX + "join") and request.path != AGENT_PREFIX + "whoami":
+        return json_response({"error": request["refusal"]}, 403)
     if who and rank(who.role) < rank("read") and not request.path.startswith(AGENT_PREFIX + "join"):
         return json_response({"error": "no role on this desk"}, 403)
     origin = request.headers.get("Origin")
@@ -1523,6 +1759,8 @@ async def comment(request):
 async def reply(request):
     who(request).need("reply", "reply")
     ticket = desk.reply(ticket_id(request), await read_json(request), who(request))
+    if ticket["comments"] and ticket["comments"][-1]["mentions"]:
+        hub.comment_arrived()  # wakes the agents it mentions
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
@@ -1637,7 +1875,7 @@ async def get_file(request):
 
 async def ack(request):
     who(request).need("reply", "mark comments handled")
-    ticket = desk.mark_handled(ticket_id(request), rewrite_too=True, up_to=seen_up_to(await read_json(request)))
+    ticket = desk.handle(ticket_id(request), who(request), rewrite_too=True, up_to=seen_up_to(await read_json(request)))
     await hub.publish({"type": "update", "ticket": ticket})
     return json_response(ticket)
 
@@ -1660,7 +1898,14 @@ async def poll_join(request):
 
 
 async def whoami(request):
-    return json_response(who(request).public() | {"roleName": ROLE_NAMES.get(who(request).role)})
+    me = who(request)
+    extra = {"roleName": ROLE_NAMES.get(me.role), "session": me.session}
+    if request.get("refusal"):
+        extra["refused"] = request["refusal"]
+    elif me.kind == "agent" and me.id is not None:
+        row = desk.account(me.name)
+        extra["account"] = row["kind"] if row else None
+    return json_response(me.public() | extra)
 
 
 async def working(request):
@@ -1751,8 +1996,22 @@ async def members(request):
 async def answer_join(request):
     need_owner(request)
     agent = desk.answer_join(int(request.match_info["id"]), await read_json(request))
+    if agent:
+        desk.rekey_presence()
+        presence.load()
+        await hub.push_presence()
     await hub.publish({"type": "members"})
     return json_response({"agent": agent})
+
+
+async def remove_agent(request):
+    need_owner(request)
+    name = desk.remove_agent(int(request.match_info["id"]))
+    presence.load()
+    log.info("account removed")
+    await hub.publish({"type": "members"})
+    await hub.push_presence()
+    return json_response({"removed": name})
 
 
 async def add_agent(request):
@@ -1833,6 +2092,7 @@ def make_app():
         web.post("/api/reads", post_reads),
         web.post("/api/members/agents", add_agent),
         web.patch(r"/api/members/agents/{id:\d+}", change_agent),
+        web.delete(r"/api/members/agents/{id:\d+}", remove_agent),
         web.patch(r"/api/members/people/{id}", change_person),
         web.post(r"/api/members/joins/{id:\d+}", answer_join),
         web.get("/", index),
@@ -1875,6 +2135,7 @@ def main():
     page = page.replace(b"<!--VENDOR-->", vendor, 1)
     desk = Desk(DATA / "desk.sqlite3")
     desk.sweep_pending()
+    desk.rekey_presence()
     presence.load()
     log.info("Ticket Desk on http://%s:%d", HOST, PORT)
     web.run_app(make_app(), host=HOST, port=PORT, access_log=None, print=None, shutdown_timeout=1)

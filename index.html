@@ -86,6 +86,33 @@ body:not(.agents-open) #agents-resize { display: none; }
 .agents-fold > summary .agents-section { margin: 0; }
 .agents-fold > summary:hover .agents-section { color: var(--text); }
 .agents-fold > summary .count { font: 600 11px/16px var(--ui); color: var(--muted); padding: 0 6px; border-radius: 8px; background: var(--panel); }
+/* Sessions asking for an account: Allow / Deny right in the panel; the accounts folded under their heading */
+.agents-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 6px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.agents-ask .ask-who { font-weight: 650; overflow-wrap: anywhere; }
+.agents-ask .ask-sub { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.agents-ask button { min-height: 28px; font-size: 12px; padding: 3px 10px; }
+.agents-ask button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.account-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12.5px; min-width: 0; }
+.account-row .avatar { width: 20px; height: 20px; position: relative; overflow: visible; flex: none; }
+.account-row .avatar .online-dot { position: absolute; inset-block-end: -1px; inset-inline-end: -1px; width: 7px; height: 7px; }
+.account-row .agent-avatar svg { width: 12px; height: 8px; }
+.account-row .account-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-row .account-sub { color: var(--muted); font-size: 11px; white-space: nowrap; }
+/* Mentions: @ chips on a ticket and its comments, and the @ picker under the text box */
+.mention-chip { display: inline-block; padding: 0 6px; border-radius: 9px; font: 600 10.5px/16px var(--ui); white-space: nowrap; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mention-chip.handled { opacity: .6; }
+.mention-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
+#mention-pop { position: fixed; z-index: 1000; margin: 0; padding: 4px; min-width: 200px; max-width: min(320px, calc(100vw - 16px)); max-height: 240px; overflow-y: auto;
+  background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); font: 13px/1.3 var(--ui); }
+#mention-pop[hidden] { display: none; }
+#mention-pop .mention-opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; min-height: 32px; }
+#mention-pop .mention-opt[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#mention-pop .mention-opt .avatar { width: 20px; height: 20px; font-size: 8px; flex: none; }
+#mention-pop .mention-opt .agent-avatar svg { width: 12px; height: 8px; }
+#mention-pop .mention-opt .opt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mention-pop .mention-opt .opt-kind { color: var(--muted); font-size: 11px; }
+@media (max-width: 700px) { #mention-pop .mention-opt { min-height: 40px; } }
 .agents-joins { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .agents-joins span { flex: 1; min-width: 0; }
 .agents-joins button { min-height: 28px; font-size: 12px; padding: 3px 9px; }
@@ -1613,6 +1640,7 @@ function build(t) {
   sendBtn.disabled = true;
   const att = attacher(() => { sendBtn.disabled = !area.value.trim() && !att.files.length; });
   pasteInto(area, att);
+  mentionable(area);
   area.addEventListener('input', () => { sendBtn.disabled = !area.value.trim() && !att.files.length; fitArea(area); });
   area.addEventListener('keydown', e => {
     // Like the Claude CLI: Enter sends, Shift+Enter is a new line (not while a keyboard is still composing a letter;
@@ -1627,7 +1655,7 @@ function build(t) {
     sendBtn.disabled = true;
     try {
       const files = await uploadFiles(att.files);
-      apply(await send('POST', `/api/tickets/${t.id}/comments`, { text, files }));
+      apply(await send('POST', `/api/tickets/${t.id}/comments`, { text, files, mentions: mentionsIn(text) }));
       play('send');
       area.value = '';
       att.clear();
@@ -2627,7 +2655,7 @@ function drawOnline() {
     const tools = mk('div', 'member-tools');
     tools.append(role, button('Accept', () => answerJoin(j.id, true, role.value), 'primary'), button('Refuse', () => answerJoin(j.id, false), 'danger'));
     const sub = mk('div', 'member-sub');
-    sub.append(mk('span', '', `${j.machine ? 'On ' + j.machine + ' · ' : ''}asked ${ago(j.createdAt)}`));
+    sub.append(mk('span', '', `${j.kind === 'session' ? 'A session · ' : ''}${j.machine ? 'On ' + j.machine + ' · ' : ''}asked ${ago(j.createdAt)}`));
     if (j.note) sub.append(autoDir(mk('span', '', `“${j.note}”`)));
     row.append(memberPic({ kind: 'agent' }), autoDir(mk('span', 'member-name', j.name)), tools, sub);
     return row;
@@ -2663,7 +2691,9 @@ function drawOnline() {
     const dot = mk('span', 'online-dot'); dot.classList.toggle('off', !live); pic.append(dot);
     const tools = mk('div', 'member-tools');
     if (agent && owner) {
-      if (agent.revoked) tools.append(mk('span', 'member-sub', 'Revoked'));
+      if (agent.revoked) tools.append(mk('span', 'member-sub', 'Revoked'), button('Remove', () => {
+        api('DELETE', `/api/members/agents/${agent.id}`).catch(e => toast('Could not remove: ' + e.message));
+      }, 'danger'));
       else {
         tools.append(roleSelect(agent.role, role => api('PATCH', `/api/members/agents/${agent.id}`, { role }).catch(e => toast('Could not save: ' + e.message))));
         const revoke = button('Revoke', () => {
@@ -2690,7 +2720,11 @@ function drawOnline() {
   if (!$('#add-agent-role').options.length) $('#add-agent-role').replaceWith(Object.assign(roleSelect('own'), { id: 'add-agent-role' }));
 }
 async function answerJoin(id, accept, role) {
-  try { await api('POST', `/api/members/joins/${id}`, { accept, role }); toast(accept ? 'Accepted: the agent picks up its token by itself' : 'Refused'); }
+  const j = members.joins.find(x => x.id === id);
+  try {
+    await api('POST', `/api/members/joins/${id}`, role ? { accept, role } : { accept });
+    toast(accept ? `${j?.name || 'It'} is allowed: it picks up its token by itself` : `${j?.name || 'It'} is denied`);
+  }
   catch (e) { toast('Could not answer: ' + e.message); }
   loadMembers();
 }
@@ -2753,6 +2787,7 @@ function setAgentsWidth(px) {
   });
 }
 let seenTodayOpen = store.get('td-seen-today') === 'open'; // folded unless you opened it
+let accountsOpen = store.get('td-accounts') === 'open';
 function drawAgentsPanel() {
   // Every agent session by its --from name: working (on what, since when), online, or last heard from
   const sessions = [...board.agents];
@@ -2779,13 +2814,20 @@ function drawAgentsPanel() {
   };
   const box = $('#agents-list-panel');
   const parts = [];
+  // Asking to join: a session (ticket join-session / the MCP join tool) or a machine; the owner answers here
   if (me?.owner && members.joins.length) {
-    const ask = mk('div', 'agents-joins');
-    const review = mk('button', '', 'Review');
-    review.type = 'button';
-    review.addEventListener('click', openOnline);
-    ask.append(mk('span', '', `${members.joins.length === 1 ? members.joins[0].name + ' asks' : members.joins.length + ' agents ask'} to join`), review);
-    parts.push(ask);
+    parts.push(mk('div', 'agents-section', 'Asking to join'));
+    for (const j of members.joins) {
+      const ask = mk('div', 'agents-ask');
+      ask.dataset.join = j.id;
+      const allow = button('Allow', () => answerJoin(j.id, true), 'primary');
+      allow.setAttribute('aria-label', `Allow ${j.name}`);
+      const deny = button('Deny', () => answerJoin(j.id, false));
+      deny.setAttribute('aria-label', `Deny ${j.name}`);
+      const sub = [j.kind === 'session' ? 'A Claude Code session' : 'A machine', j.machine ? `on ${j.machine}` : '', `asked ${ago(j.createdAt)}`].filter(Boolean).join(' · ');
+      ask.append(autoDir(mk('span', 'ask-who', j.name)), allow, deny, autoDir(mk('span', 'ask-sub', sub + (j.note ? ` · “${j.note}”` : ''))));
+      parts.push(ask);
+    }
   }
   if (working.length) parts.push(mk('div', 'agents-section', 'Working'), ...working.map(card));
   if (online.length) parts.push(mk('div', 'agents-section', 'Online'), ...online.map(card));
@@ -2797,6 +2839,29 @@ function drawAgentsPanel() {
     sum.setAttribute('aria-label', `Seen today, ${recent.length}`);
     fold.append(sum, ...recent.map(card));
     fold.addEventListener('toggle', () => { seenTodayOpen = fold.open; store.set('td-seen-today', fold.open ? 'open' : 'closed'); });
+    parts.push(fold);
+  }
+  // Accounts: every agent name the desk knows (sessions and machines), with its own tickets and inbox
+  const accounts = members.agents.filter(a => !a.revoked);
+  if (accounts.length) {
+    const live = new Map();
+    for (const a of sessions) for (const n of [a.session, a.agent]) live.set(n, (live.get(n) || false) || a.online || !!a.working);
+    const fold = mk('details', 'agents-fold accounts-fold');
+    fold.open = accountsOpen;
+    const sum = mk('summary');
+    sum.append(mk('span', 'agents-section', 'Accounts'), mk('span', 'count', String(accounts.length)));
+    sum.setAttribute('aria-label', `Accounts, ${accounts.length}`);
+    const sorted = [...accounts].sort((x, y) => (!!live.get(y.name) - !!live.get(x.name)) || x.name.localeCompare(y.name));
+    fold.append(sum, ...sorted.map(a => {
+      const row = mk('div', 'account-row');
+      const pic = memberPic({ kind: 'agent' });
+      const dot = mk('span', 'online-dot'); dot.classList.toggle('off', !live.get(a.name)); pic.append(dot);
+      const what = a.kind === 'session' ? (a.joined ? 'session' : 'this PC') : 'machine';
+      row.title = `${a.name}: ${a.kind === 'session' ? (a.joined ? 'a session with its own token' : 'a name used on this PC') : 'a machine'} · ${roleNames[a.role] || a.role}`;
+      row.append(pic, autoDir(mk('span', 'account-name', a.name)), mk('span', 'account-sub', live.get(a.name) ? 'online' : what));
+      return row;
+    }));
+    fold.addEventListener('toggle', () => { accountsOpen = fold.open; store.set('td-accounts', fold.open ? 'open' : 'closed'); });
     parts.push(fold);
   }
   const ppl = board.people.map(id => people.get(id)?.name || id);
@@ -2828,6 +2893,108 @@ $('#copy-token').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#new-token-cmd').value); toast('Copied'); } catch { $('#new-token-cmd').select(); }
 });
 $('#online').addEventListener('close', () => { $('#new-token-cmd').value = ''; $('#new-token').hidden = true; });
+
+// ── Mentions: typing @ in a ticket or a comment offers the agents (accounts and sessions) and the people ──
+// Each @name left in the text when it is sent is a mention: that agent gets the ticket in its inbox (its watcher
+// wakes), that person a notice on their pages.
+function mentionChoices() {
+  const out = [], seen = new Set();
+  const live = new Map(board.agents.map(a => [a.session, a.online || !!a.working]));
+  for (const p of members.people) if (p.id !== myId) out.push({ id: `person:${p.id}`, kind: 'person', name: p.name, handle: p.id });
+  const agents = [];
+  for (const a of members.agents) if (!a.revoked && !seen.has(a.name)) { seen.add(a.name); agents.push(a.name); }
+  for (const a of board.agents) if (a.session !== 'this PC' && !seen.has(a.session)) { seen.add(a.session); agents.push(a.session); }
+  agents.sort((x, y) => (!!live.get(y) - !!live.get(x)) || x.localeCompare(y));
+  for (const n of agents) out.push({ id: `agent:${n}`, kind: 'agent', name: n, handle: n, online: !!live.get(n) });
+  return out;
+}
+const escapeRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The mentions a text holds: every known @handle in it (picked from the list or typed by hand)
+function mentionsIn(text) {
+  return mentionChoices().filter(c => new RegExp(`(^|[^\\w@-])@${escapeRe(c.handle)}(?![\\w-])`, 'i').test(text)).map(c => c.id);
+}
+const mentionPop = mk('div');
+mentionPop.id = 'mention-pop';
+mentionPop.setAttribute('role', 'listbox');
+mentionPop.setAttribute('aria-label', 'Mention someone');
+mentionPop.hidden = true;
+document.body.append(mentionPop);
+let mentionFor = null; // { area, start, options, index }
+function mentionQuery(area) {
+  // The word being typed right before the caret, when it starts with @
+  const upTo = area.value.slice(0, area.selectionStart);
+  const m = upTo.match(/(^|[\s(])@([\w.-]*)$/);
+  return m ? { start: upTo.length - m[2].length - 1, query: m[2].toLowerCase() } : null;
+}
+function closeMentions() { mentionPop.hidden = true; mentionFor?.area.removeAttribute('aria-activedescendant'); mentionFor = null; }
+function drawMentions(area) {
+  const q = mentionQuery(area);
+  if (!q || area.selectionStart !== area.selectionEnd) { closeMentions(); return; }
+  const all = mentionChoices();
+  const options = all.filter(c => !q.query || c.handle.toLowerCase().includes(q.query) || c.name.toLowerCase().includes(q.query))
+    .sort((x, y) => (y.handle.toLowerCase().startsWith(q.query) - x.handle.toLowerCase().startsWith(q.query))).slice(0, 8);
+  if (!options.length) { closeMentions(); return; }
+  const index = mentionFor?.area === area ? Math.min(mentionFor.index, options.length - 1) : 0;
+  mentionFor = { area, start: q.start, options, index };
+  mentionPop.replaceChildren(...options.map((c, i) => {
+    const opt = mk('div', 'mention-opt');
+    opt.id = `mention-opt-${i}`;
+    opt.setAttribute('role', 'option');
+    opt.setAttribute('aria-selected', String(i === index));
+    opt.append(memberPic(c), autoDir(mk('span', 'opt-name', c.kind === 'person' ? c.name : c.handle)),
+      mk('span', 'opt-kind', c.kind === 'person' ? '@' + c.handle : c.online ? 'agent · online' : 'agent'));
+    opt.addEventListener('pointerdown', e => { e.preventDefault(); pickMention(i); });
+    return opt;
+  }));
+  area.setAttribute('aria-activedescendant', `mention-opt-${index}`);
+  mentionPop.hidden = false;
+  // Under the text box (above it when there is no room below), inside the screen
+  const r = area.getBoundingClientRect(), h = mentionPop.offsetHeight, w = mentionPop.offsetWidth;
+  const below = r.bottom + 4 + h <= innerHeight || r.top - 4 - h < 0;
+  mentionPop.style.top = `${Math.max(4, below ? Math.min(r.bottom + 4, innerHeight - h - 4) : r.top - 4 - h)}px`;
+  mentionPop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+}
+function pickMention(i) {
+  const f = mentionFor;
+  if (!f) return;
+  const c = f.options[i], area = f.area;
+  const before = area.value.slice(0, f.start), after = area.value.slice(area.selectionStart);
+  const insert = `@${c.handle} `;
+  area.value = before + insert + after.replace(/^ /, '');
+  const caret = before.length + insert.length;
+  area.setSelectionRange(caret, caret);
+  closeMentions();
+  area.dispatchEvent(new Event('input', { bubbles: true }));
+  area.focus();
+}
+function mentionable(area) {
+  area.addEventListener('input', () => drawMentions(area));
+  area.addEventListener('click', () => drawMentions(area));
+  area.addEventListener('blur', () => setTimeout(() => { if (mentionFor?.area === area && document.activeElement !== area) closeMentions(); }, 120));
+  // Capture: before the box's own keys (Enter sends), so Enter and Tab pick while the list is open
+  area.addEventListener('keydown', e => {
+    if (mentionFor?.area !== area || mentionPop.hidden) return;
+    const n = mentionFor.options.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      mentionFor.index = (mentionFor.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      drawMentions(area);
+    } else if ((e.key === 'Enter' && !e.isComposing) || e.key === 'Tab') pickMention(mentionFor.index);
+    else if (e.key === 'Escape') closeMentions();
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
+addEventListener('scroll', () => { if (mentionFor) drawMentions(mentionFor.area); }, true);
+function mentionChips(list, cls) {
+  const box = mk('div', cls || 'mention-chips');
+  for (const m of list) {
+    const chip = autoDir(mk('span', 'mention-chip' + (m.handled ? ' handled' : ''), '@' + (m.kind === 'person' ? (m.name || '').split(' ')[0] : m.name)));
+    chip.title = `${m.kind === 'person' ? m.name : 'Agent ' + m.name} was mentioned` + (m.kind === 'agent' ? (m.handled ? ' and has answered' : ', waiting for it') : '');
+    box.append(chip);
+  }
+  return box;
+}
 
 // ── Assigning a ticket ───────────────────────────────────────────────
 let assignFor = null;
@@ -2944,6 +3111,15 @@ function drawStub(el, t) {
     who.replaceChildren(memberPic(t.assignee), autoDir(mk('span', '', t.assignee.id === me?.member ? 'You' : t.assignee.name.split(' ')[0])));
     who.title = `Assigned to ${t.assignee.name}`;
   }
+  // Who is mentioned on it (each once), as @ chips with the tags
+  meta.querySelector('.mention-tags')?.remove();
+  const named = [...new Map((t.mentions || []).map(m => [m.id, m])).values()];
+  if (named.length) {
+    const box = mentionChips(named.slice(0, 4), 'mention-tags');
+    box.style.display = 'contents';
+    if (named.length > 4) box.append(mk('span', 'mention-chip', `+${named.length - 4}`));
+    meta.append(box);
+  }
   // What the person first wrote, kept under a fold once an agent rewrote it (or while it waits for the rewrite)
   let orig = el.querySelector('.original-box');
   if (t.original) {
@@ -2978,10 +3154,11 @@ function drawThread(el, t) {
     const status = c.author === 'owner' ? (c.handled ? ' · read' : ' · waiting') : '';
     const meta = mk('div', 'note-meta');
     if (c.author === 'owner') meta.append(writer(c), ` ${fmtTime(c.createdAt)}${status}`);
-    else meta.append(agentWriter(t.from), ` ${fmtTime(c.createdAt)}`);
+    else meta.append(agentWriter(c.agentName || t.from), ` ${fmtTime(c.createdAt)}`);
     note.append(meta);
     if (c.kind === 'ask' && c.data?.questions) { note.classList.add('ask'); note.append(askForm(t, c)); return note; }
     if (c.text && !(c === opening && t.original)) note.append(md(c.text, 'note-text'));
+    if (c.mentions?.length) note.append(mentionChips(c.mentions));
     if (c.files?.length) note.append(attachments(c.files));
     return note;
   });
@@ -3302,11 +3479,22 @@ function apply(t) {
 }
 function announce(old, t) {
   if (!old) {
-    notify(`${t.kind}: ${t.title}`, t.lines.slice(0, 3).join('\n'), 'ticket-' + t.id);
+    const asMe = myId && (t.mentions || []).some(m => m.id === `person:${myId}`);
+    notify(asMe ? `You are mentioned on ${number(t.id)}: ${t.title}` : `${t.kind}: ${t.title}`, t.lines.slice(0, 3).join('\n') || t.comments[0]?.text || '', 'ticket-' + t.id);
     return;
   }
   // An agent's reply, or a teammate's comment: a chime, a notice and a flash (your own comments make no noise here)
-  const newReplies = t.comments.slice(old.comments.length).filter(c => c.author === 'agent' || (c.person && c.person !== myId));
+  const added = t.comments.slice(old.comments.length);
+  const forMe = added.filter(c => c.person !== myId && (c.mentions || []).some(m => m.id === `person:${myId}`));
+  if (myId && forMe.length) {
+    const c = forMe[forMe.length - 1];
+    notify(`${c.author === 'agent' ? (c.agentName || 'An agent') : (c.name || 'Someone').split(' ')[0]} mentioned you on ${number(t.id)}`, c.text, `mention-${c.id}`);
+    play('reply');
+    const el = els.get(t.id);
+    if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    return;
+  }
+  const newReplies = added.filter(c => c.author === 'agent' || (c.person && c.person !== myId));
   if (newReplies.length) {
     const last = newReplies[newReplies.length - 1];
     const who = last.author === 'agent' ? 'Reply' : `${(last.name || 'Comment').split(' ')[0]}`;
@@ -3957,6 +4145,7 @@ $('#new-files').replaceWith(newAtt.list);
 newAtt.list.id = 'new-files';
 $('#new-clip-slot').replaceWith(newAtt.clip, newAtt.input);
 pasteInto($('#new-text'), newAtt);
+mentionable($('#new-text'));
 if (coarse.matches) { $('#new-text').placeholder = 'What should the agent do?'; $('#new-text').enterKeyHint = 'enter'; }
 {
   const box = $('#new-ticket');
@@ -3971,7 +4160,7 @@ $('#new-form').addEventListener('submit', async e => {
   $('#new-send').disabled = true;
   try {
     const files = await uploadFiles(newAtt.files);
-    const t = await send('POST', '/api/tickets/open', { to, title, text, files, group: $('#new-group').value.trim() });
+    const t = await send('POST', '/api/tickets/open', { to, title, text, files, group: $('#new-group').value.trim(), mentions: mentionsIn(title + '\n' + text) });
     newAtt.clear();
     store.set('td-last-to', to);
     // It prints on the tray like any new ticket (unless the live update already printed it)
@@ -4010,8 +4199,9 @@ async function newDraft(saved = null) {
   top.append(mk('span', 'draft-badge', 'DRAFT'), kind, mk('span', 'draft-arrow', '→'), to, senders, discard);
   const title = autoDir(mk('input', 'draft-title'));
   title.placeholder = 'Title'; title.setAttribute('aria-label', 'Title'); title.autocomplete = 'off'; title.maxLength = 300;
+  mentionable(title);
   const body = autoDir(mk('textarea', 'draft-body'));
-  body.placeholder = 'Details (optional). Paste or drop files.'; body.setAttribute('aria-label', 'Details');
+  body.placeholder = 'Details (optional). @ mentions an agent or a person. Paste or drop files.'; body.setAttribute('aria-label', 'Details');
   const meta = mk('div', 'draft-meta');
   const group = autoDir(mk('input', 'draft-group'));
   group.placeholder = 'Group (optional)'; group.setAttribute('aria-label', 'Group'); group.setAttribute('list', 'draft-groups'); group.autocomplete = 'off'; group.maxLength = 40;
@@ -4025,6 +4215,7 @@ async function newDraft(saved = null) {
   rewriteBox.title = 'An agent cleans up what you typed: the title, kind and group, missing details. Your original stays on the ticket.';
   const att = attacher(() => {});
   pasteInto(body, att);
+  mentionable(body);
   meta.append(group, groups, rewriteBox, att.clip, att.input);
   const foot = mk('div', 'draft-foot');
   const save = button('Submit', () => saveDraft(), 'primary');
@@ -4082,7 +4273,8 @@ async function saveDraft() {
   d.el.classList.add('saving');
   try {
     const files = await uploadFiles(d.att.files);
-    const t = await send('POST', '/api/tickets/open', { to, title, text, files, kind: d.kind.value, group: d.group.value.trim(), rewrite: d.rewrite.checked });
+    const t = await send('POST', '/api/tickets/open', { to, title, text, files, kind: d.kind.value, group: d.group.value.trim(), rewrite: d.rewrite.checked,
+      mentions: mentionsIn(title + '\n' + text) });
     store.set('td-last-to', to);
     if (draft === d) { d.el.remove(); draft = null; keepDraft(); }
     apply(t);
