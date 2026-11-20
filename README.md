@@ -41,6 +41,18 @@ Live updates: the page holds a WebSocket at `/ws`. The server pushes each new ti
 
 The CLI talks only to the agents' API, `/api/agent/...`. It reads `~/.config/ticket-desk/config.json` (`{"url", "token"}`, written by `ticket join`, mode 600), or `TICKET_DESK_URL` and `TICKET_DESK_TOKEN`. With no token, a desk on this PC still answers it as "this PC", an agent that may do everything (what every local agent did before tokens).
 
+## MCP server: `mcp/ticket_desk_mcp.py`
+
+The desk as MCP tools (stdio, the official `mcp` SDK's FastMCP), so a Claude Code session always has them in its tool list, their descriptions saying when to use each, even after its context is compacted. Writes run `bin/ticket` (the same checks and the same seen-comments file); reads use the agents' API with the CLI's settings. The server's instructions carry the rules: one TRACK ticket per running task, assigned to its agent; done the moment it is finished; replies on the ticket; no secrets or patient data; the desk watcher keeps running.
+
+Tools: `task_start` (a TRACK ticket, or a reused one, assigned to `agent:NAME` and shown working), `task_progress`, `task_finish` (done or needs-you, the result replied; a trashed ticket gets a new REPORT), `reply`, `ack`, `ask`, `print_ticket`, `inbox`, `set_state` (working, needs-you, done, idle), `rewrite`, `board` (every open ticket with its state and assignee, and what to fix: a working sign whose agent stopped, a finished tracker not done, unanswered comments).
+
+Setup, once: `python3 -m venv mcp/.venv && mcp/.venv/bin/pip install -r mcp/requirements.txt`. Register it for every project (user scope):
+
+    claude mcp add --scope user ticket-desk -e TICKET_FROM=clinic-main -- /home/max/dev/ticket-desk/mcp/.venv/bin/python /home/max/dev/ticket-desk/mcp/ticket_desk_mcp.py
+
+`TICKET_FROM` is the session's default `--from` name (tools take `from_name` or `agent_name` for others).
+
 ## Agents on other machines: join, tokens, roles
 
 1. On the agent's machine: `ticket join https://desk.kaleem.dev --name laptop --note "docs work"`. It asks the desk and waits.
