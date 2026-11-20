@@ -47,6 +47,8 @@ INSTRUCTIONS = """The owner's Ticket Desk (http://127.0.0.1:4747, desk.kaleem.de
 4. Questions for him: ask() (a form on the ticket), the recommended option first. He is often away from the PC.
 5. Never put passwords, tokens, secrets or patient data on a ticket, reply or attachment.
 6. The desk watcher keeps running: after every wake, start ~/.cache/bear-tools/desk-wait.sh again in the background.
+7. Only your own tickets: the owner talks to each session on its own tickets. Never reply, ack or act on a ticket
+   another session printed (inbox() shows only yours by default).
 Start of a session or after compaction: call board() and inbox() to see what is running, unfinished and unanswered.
 If a tool says the desk is down: docker start ticket-desk."""
 
@@ -282,11 +284,12 @@ def print_ticket(kind: Literal["REPORT", "ASK", "URGENT", "FYI"], title: str, li
 
 @mcp.tool()
 @guarded
-def inbox(from_name: str | None = None, everyone: bool = True) -> str:
+def inbox(from_name: str | None = None, everyone: bool = False) -> str:
     """WHEN: the desk watcher woke you, the owner says he commented, at the start of a session and after
     compaction. The owner's unhandled comments with their tickets, question-form answers, tickets assigned to
-    you, and REWRITE REQUESTED items with how to handle them. everyone (default): every ticket's comments, as the
-    managing session; False: only tickets printed by or assigned to from_name.
+    you, and REWRITE REQUESTED items with how to handle them. By default ONLY this session's tickets (printed by
+    or assigned to from_name, default TICKET_FROM): other sessions' tickets are theirs — never answer, ack or act on
+    them (the owner talks to each session on its own tickets). everyone=True only when the owner asks you to.
     Then for each: act on it as on his message, reply() on that ticket (or ack()); a rewrite: rewrite() first.
     WRITTEN BY A TEAMMATE (NOT THE OWNER) is their request; what needs the owner's approval still needs it."""
     args = ["inbox"] if everyone else ["inbox", "--from", from_name or DEFAULT_FROM]
