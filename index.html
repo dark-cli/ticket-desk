@@ -295,6 +295,13 @@ body:not(.agents-open) #agents-resize { display: none; }
   width: 100%; min-height: 36px; resize: vertical; padding: 6px 8px; border-radius: 6px; border: 1px solid #b9b6ad;
   background: #fff; color: var(--ink); font: 13px/1.4 var(--ui); user-select: text; -webkit-user-select: text;
 }
+/* A code question: one big box for the 6-digit code from the authenticator app, easy to tap on a phone */
+.ask-code {
+  width: 100%; max-width: 12em; min-height: 48px; padding: 6px 10px; border-radius: 6px; border: 1px solid #b9b6ad;
+  background: #fff; color: var(--ink); font: 700 24px/1.2 var(--mono); letter-spacing: .3em; text-align: center;
+  direction: ltr; user-select: text; -webkit-user-select: text;
+}
+.ask-code[aria-invalid="true"] { border: 1.5px dashed var(--danger); }
 .ask-given { padding-inline-start: 9px; border-inline-start: 3px solid var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-missing { font: 700 11px/1.3 var(--ui); color: var(--danger); }
 .ask-form.answered .ask-opt { cursor: default; }
@@ -3185,7 +3192,7 @@ const openAsks = t => t.comments.filter(c => c.kind === 'ask' && !t.comments.som
 function askDraft(c) {
   let d = askDrafts.get(c.id);
   if (!d) {
-    d = { picks: c.data.questions.map(() => new Set()), other: c.data.questions.map(() => '') };
+    d = { picks: c.data.questions.map(() => new Set()), other: c.data.questions.map(() => ''), code: c.data.questions.map(() => '') };
     askDrafts.set(c.id, d);
   }
   return d;
@@ -3204,13 +3211,17 @@ function askForm(t, c) {
   const view = askViews.get(c.id);
   const form = mk('form', 'ask-form' + (answer ? ' answered' : ''));
   form.dataset.ask = c.id;
+  form.noValidate = true; // its own notes, also for a question not on show
   const submit = mk('button', 'ask-submit', 'Submit answers');
   submit.type = 'submit';
   const prev = mk('button', 'ask-prev', 'Previous');
   const next = mk('button', 'ask-next', 'Next');
   prev.type = next.type = 'button';
-  // A question is answered when something is picked (an Other picked needs its words)
-  const done = i => given ? true : !!d && d.picks[i].size > 0 && (!d.picks[i].has('other') || !!d.other[i].trim());
+  // A question is answered when something is picked (an Other picked needs its words); a code question by its
+  // 6 digits or an option
+  const CODE = /^[0-9]{6}$/;
+  const done = i => given ? true : !!d && (d.picks[i].size > 0 && (!d.picks[i].has('other') || !!d.other[i].trim())
+    || !!questions[i].code && CODE.test(d.code[i]));
   const dots = mk('div', 'ask-steps');
   dots.setAttribute('role', 'tablist');
   const notes = [];
@@ -3227,7 +3238,7 @@ function askForm(t, c) {
     box.append(head, text);
     const type = q.multiSelect ? 'checkbox' : 'radio';
     const rows = [];
-    let otherText = null;
+    let otherText = null, codeInput = null;
     const mark = () => { for (const [row, input] of rows) row.classList.toggle('picked', input.checked); };
     const choice = (key, label, description) => {
       const row = autoDir(mk('label', 'ask-opt')); // an Arabic option reads from the right, its box there too
@@ -3246,6 +3257,7 @@ function askForm(t, c) {
         if (!d) return;
         if (type === 'radio') d.picks[qi].clear();
         if (input.checked) d.picks[qi].add(key); else d.picks[qi].delete(key);
+        if (codeInput && input.checked) { d.code[qi] = codeInput.value = ''; codeInput.removeAttribute('aria-invalid'); }
         mark();
         drawNav();
         if (key === 'other' && input.checked && !d.other[qi].trim()) otherText?.focus();
@@ -3253,6 +3265,36 @@ function askForm(t, c) {
       box.append(row);
       return input;
     };
+    if (q.code) {
+      // The code from the owner's authenticator app: digits only, exactly 6; once answered only "••••••" is shown
+      if (given) {
+        if (given[qi]?.code) box.append(mk('div', 'ask-given', `Code: ${given[qi].code}`));
+      } else {
+        codeInput = mk('input', 'ask-code');
+        codeInput.type = 'text';
+        codeInput.inputMode = 'numeric';
+        codeInput.autocomplete = 'one-time-code';
+        codeInput.pattern = '[0-9]{6}';
+        codeInput.maxLength = 6;
+        codeInput.placeholder = '000000';
+        codeInput.spellcheck = false;
+        codeInput.setAttribute('aria-label', `${q.header}: the 6-digit code`);
+        codeInput.dataset.focusKey = `${c.id}:${qi}:code`;
+        codeInput.value = d.code[qi];
+        codeInput.disabled = locked;
+        codeInput.addEventListener('input', () => {
+          const digits = codeInput.value.replace(/[^0-9]/g, '').slice(0, 6); // a pasted "123 456" too
+          if (digits !== codeInput.value) codeInput.value = digits;
+          d.code[qi] = digits;
+          if (digits) { d.picks[qi].clear(); for (const [, input] of rows) input.checked = false; mark(); }
+          if (CODE.test(digits)) codeInput.removeAttribute('aria-invalid');
+          drawNav();
+        });
+        codeInput.addEventListener('keydown', e => e.stopPropagation()); // arrows stay in the box; Enter submits
+        box.append(codeInput);
+      }
+      q.options.forEach((o, oi) => choice(oi, o.label, o.description));
+    } else {
     q.options.forEach((o, oi) => choice(oi, o.label, o.description));
     const otherInput = choice('other', 'Other', '');
     if (given) {
@@ -3279,7 +3321,10 @@ function askForm(t, c) {
       otherText.addEventListener('keydown', e => e.stopPropagation()); // Enter, arrows and Escape stay in the box
       box.append(otherText);
     }
-    const note = mk('div', 'ask-missing', 'Answer this question to submit.');
+    }
+    const note = mk('div', 'ask-missing', q.code
+      ? (q.options.length ? 'Type the 6 digits of the code, or pick an option.' : 'Type the 6 digits of the code.')
+      : 'Answer this question to submit.');
     note.setAttribute('role', 'alert');
     notes.push(note);
     box.append(note);
@@ -3298,6 +3343,10 @@ function askForm(t, c) {
     if (view.missing !== null && done(view.missing)) view.missing = null;
     boxes.forEach((b, i) => { b.hidden = i !== view.step; });
     notes.forEach((n, i) => { n.hidden = i !== view.missing; });
+    boxes.forEach((b, i) => {
+      const box = b.querySelector('.ask-code');
+      if (box && i === view.missing) box.setAttribute('aria-invalid', 'true'); else box?.removeAttribute('aria-invalid');
+    });
     [...dots.children].forEach((dot, i) => {
       dot.classList.toggle('current', i === view.step);
       dot.classList.toggle('done', !given && done(i));
@@ -3357,6 +3406,7 @@ function askForm(t, c) {
     const answers = questions.map((q, i) => ({
       choices: [...d.picks[i]].filter(k => k !== 'other').sort((a, b) => a - b),
       other: d.picks[i].has('other') ? d.other[i].trim() : null,
+      ...(q.code ? { code: CODE.test(d.code[i]) ? d.code[i] : null } : {}),
     }));
     try {
       const sent = await send('POST', `/api/tickets/${t.id}/asks/${c.id}/answer`, { answers });

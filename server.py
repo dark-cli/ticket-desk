@@ -328,7 +328,17 @@ class Desk:
             return {"person": person_id, "name": None, "byOwner": not person_id}
         return {"person": person["id"], "name": person["name"], "byOwner": bool(person.get("owner"))}
 
-    def _comments(self, ticket_id, mentions=None):
+    @staticmethod
+    def _answer_view(c, reveal):
+        """An answer's text and data: a code masked (its text is kept masked), in clear only for the agent (reveal)."""
+        data = json.loads(c["data"]) if c["data"] else None
+        if c["kind"] != "answer" or not data or not any(a.get("code") for a in data.get("answers", [])):
+            return c["text"], data
+        if reveal:
+            return answer_text(c["ask_id"], data["answers"]), data
+        return c["text"], data | {"answers": mask_codes(data["answers"])}
+
+    def _comments(self, ticket_id, mentions=None, reveal=False):
         rows = self.db.execute("SELECT * FROM comments WHERE ticket_id = ? ORDER BY id", (ticket_id,)).fetchall()
         files = {}
         for f in self.db.execute("SELECT * FROM files WHERE ticket_id = ? AND comment_id IS NOT NULL ORDER BY id", (ticket_id,)):
@@ -336,10 +346,11 @@ class Desk:
         named = {}
         for m in mentions if mentions is not None else self._mentions(ticket_id):
             named.setdefault(m["commentId"], []).append(m)
+        views = {c["id"]: self._answer_view(c, reveal) for c in rows}
         return [
-            {"id": c["id"], "author": c["author"], "text": c["text"], "createdAt": c["created_at"], "handled": bool(c["handled"]),
+            {"id": c["id"], "author": c["author"], "text": views[c["id"]][0], "createdAt": c["created_at"], "handled": bool(c["handled"]),
              "files": files.get(c["id"], []), "mentions": named.get(c["id"], []),
-             **({"kind": c["kind"], "data": json.loads(c["data"]) if c["data"] else None, "askId": c["ask_id"]} if c["kind"] else {}),
+             **({"kind": c["kind"], "data": views[c["id"]][1], "askId": c["ask_id"]} if c["kind"] else {}),
              **(self._who(c["person"]) if c["author"] == "owner" else {"agentName": self._agent_name(c["agent_id"])})}
             for c in rows
         ]
@@ -509,7 +520,7 @@ class Desk:
         for stray in (DATA / "files" / "pending").glob(".upload-*"):
             stray.unlink(missing_ok=True)
 
-    def _shape(self, row):
+    def _shape(self, row, reveal=False):
         mentions = self._mentions(row["id"])
         return {
             "id": row["id"], "kind": row["kind"], "title": row["title"], "lines": json.loads(row["lines"]),
@@ -519,7 +530,7 @@ class Desk:
             "pos": row["pos"],
             "assignee": self._assignee(row["assignee"]), "assignPending": bool(row["assign_pending"]),
             "agentId": row["agent_id"], "agentName": self._agent_name(row["agent_id"]),
-            "comments": self._comments(row["id"], mentions),
+            "comments": self._comments(row["id"], mentions, reveal),
             "mentions": mentions,
             **({"openedBy": self._who(row["opened_by"])} if row["kind"] == "OWNER" or row["opened_by"] else {}),
             # Agent rewrite: who is asked to clean it up, and what the person first wrote (kept, never lost)
@@ -836,13 +847,13 @@ class Desk:
             raise NotFound(f"no question form {ask_id}")
         return row
 
-    def answer_of(self, ask_id):
-        """An ask's ticket and its answer as the thread shows it (None while it waits)."""
+    def answer_of(self, ask_id, reveal=False):
+        """An ask's ticket and its answer as the thread shows it (None while it waits); reveal: a code in clear."""
         ask = self._ask_row(ask_id)
         row = self.db.execute("SELECT id FROM comments WHERE ask_id = ?", (ask_id,)).fetchone()
         if row is None:
             return ask["ticket_id"], None
-        return ask["ticket_id"], next(c for c in self._comments(ask["ticket_id"]) if c["id"] == row["id"])
+        return ask["ticket_id"], next(c for c in self._comments(ask["ticket_id"], reveal=reveal) if c["id"] == row["id"])
 
     def answer(self, ticket_id, ask_id, body, person=None):
         """A person answers a question form, once: an owner comment of kind 'answer' (it reaches the agent's inbox
@@ -858,13 +869,13 @@ class Desk:
             self.db.execute(
                 "INSERT INTO comments (ticket_id, author, text, created_at, person, kind, data, ask_id)"
                 " VALUES (?,'owner',?,?,?,'answer',?,?)",
-                (ticket_id, answer_text(ask_id, answers), now(), person,
+                (ticket_id, answer_text(ask_id, mask_codes(answers)), now(), person,
                  json.dumps({"answers": answers}, ensure_ascii=False), ask_id),
             )
             self.db.execute("UPDATE tickets SET agent_state = NULL WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
 
-    def inbox(self, sender=None, who=None):
+    def inbox(self, sender=None, who=None, reveal=False):
         """What an agent must answer. With a name (its --from, or its session account): the owner's unhandled
         comments on its own tickets (printed by it or assigned to it), tickets newly assigned to it, rewrites asked
         of it, and every ticket or comment that mentions it. Each ticket says which comments are for it
@@ -875,7 +886,7 @@ class Desk:
         if not names:
             rows = self.db.execute(f"SELECT * FROM tickets t WHERE {unhandled} OR t.assign_pending = 1"
                                    " OR t.rewrite_for IS NOT NULL ORDER BY t.id").fetchall()
-            return [self._shape(r) for r in rows]
+            return [self._shape(r, reveal) for r in rows]
         plain = sorted(names)
         members = [f"agent:{n}" for n in plain]
         marks = ",".join("?" * len(plain))
@@ -892,7 +903,7 @@ class Desk:
         args += [*members, *plain, *members]
         out = []
         for r in self.db.execute(f"SELECT * FROM tickets t WHERE {query} ORDER BY t.id", args).fetchall():
-            t = self._shape(r)
+            t = self._shape(r, reveal)
             mine = t["from"] in names or (t["assignee"] or {}).get("id") in members \
                 or (session_id is not None and t["agentId"] == session_id)
             mentioned = {m["commentId"] for m in t["mentions"] if m["id"] in members and not m["handled"]}
@@ -1497,11 +1508,17 @@ async def guard(request, handler):
 
 
 MAX_QUESTIONS, MIN_OPTIONS, MAX_OPTIONS, HEADER_MAX = 4, 2, 4, 12
+# A code question ("code": true): one box for the 6-digit code from the owner's authenticator app (e.g. to approve
+# a deploy); its options (0-4, e.g. "Not now") are optional. Only the agent's inbox and ask poll read the code:
+# every other view (the page, the thread's text, the board) shows it masked.
+CODE_DIGITS, CODE_MASK = 6, "\u2022" * 6
+CODE_PATTERN = re.compile(r"[0-9]{%d}" % CODE_DIGITS)
 
 
 def clean_questions(raw):
     """A question set in AskUserQuestion's shape: 1-4 questions, each a header (at most 12 signs), the question,
-    multiSelect, and 2-4 options with a label and a description. Answers it cleaned."""
+    multiSelect, and 2-4 options with a label and a description; or a code question ("code": true, single choice,
+    0-4 options) answered with a 6-digit code. Answers it cleaned."""
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_QUESTIONS:
         raise BadRequest(f"questions must be a list of 1 to {MAX_QUESTIONS} questions")
     out = []
@@ -1515,9 +1532,15 @@ def clean_questions(raw):
         multi = q.get("multiSelect", False)
         if not isinstance(multi, bool):
             raise BadRequest(f"question {n}'s multiSelect must be true or false")
-        options = q.get("options")
-        if not isinstance(options, list) or not MIN_OPTIONS <= len(options) <= MAX_OPTIONS:
-            raise BadRequest(f"question {n} must have {MIN_OPTIONS} to {MAX_OPTIONS} options")
+        code = q.get("code", False)
+        if not isinstance(code, bool):
+            raise BadRequest(f"question {n}'s code must be true or false")
+        if code and multi:
+            raise BadRequest(f"question {n} asks for a code: it can't be multiSelect")
+        options = q.get("options", [] if code else None)
+        least = 0 if code else MIN_OPTIONS
+        if not isinstance(options, list) or not least <= len(options) <= MAX_OPTIONS:
+            raise BadRequest(f"question {n} must have {least} to {MAX_OPTIONS} options")
         cleaned = []
         for m, o in enumerate(options, 1):
             if not isinstance(o, dict):
@@ -1529,7 +1552,8 @@ def clean_questions(raw):
                             "description": clean_text(o.get("description"), "description", empty_ok=True)[:2000]})
         if len({o["label"] for o in cleaned}) != len(cleaned):
             raise BadRequest(f"question {n}'s options must have different labels")
-        out.append({"question": question, "header": header, "multiSelect": multi, "options": cleaned})
+        out.append({"question": question, "header": header, "multiSelect": multi, "options": cleaned,
+                    **({"code": True} if code else {})})
     return out
 
 
@@ -1541,15 +1565,17 @@ def ask_text(questions):
     """An ask's plain text: what the CLI shows of it in a thread."""
     lines = ["QUESTIONS (a form on the desk):"]
     for n, q in enumerate(questions, 1):
-        lines.append(f"{n}. [{q['header']}] {one_line(q['question'])}" + (" (choose any)" if q["multiSelect"] else ""))
+        lines.append(f"{n}. [{q['header']}] {one_line(q['question'])}" + (" (choose any)" if q["multiSelect"] else "")
+                     + (f" (a {CODE_DIGITS}-digit code)" if q.get("code") else ""))
         for o in q["options"]:
             lines.append(f"   - {o['label']}" + (f": {one_line(o['description'])}" if o["description"] else ""))
     return "\n".join(lines)
 
 
 def clean_answers(raw, questions):
-    """The page's answers: one per question, {"choices": [option indexes], "other": text or null}.
-    One choice (an option or Other) for a single-choice question; at least one for multiSelect."""
+    """The page's answers: one per question, {"choices": [option indexes], "other": text or null}, and for a code
+    question "code": exactly 6 digits or null (no Other there). One choice (an option, Other or the code) for a
+    single-choice question; at least one for multiSelect."""
     if not isinstance(raw, list) or len(raw) != len(questions):
         raise BadRequest(f"answers must be a list of {len(questions)} answers, one per question")
     out = []
@@ -1564,21 +1590,36 @@ def clean_answers(raw, questions):
         if other is not None and not isinstance(other, str):
             raise BadRequest(f"answer {n}'s other must be text")
         other = (other or "").strip()[:2000] or None
-        picked = len(choices) + (1 if other else 0)
+        code = a.get("code")
+        if q.get("code"):
+            if other:
+                raise BadRequest(f"question {n} ({q['header']}) takes a code or an option, not other text")
+            if code is not None and not (isinstance(code, str) and CODE_PATTERN.fullmatch(code)):
+                raise BadRequest(f"question {n} ({q['header']})'s code must be exactly {CODE_DIGITS} digits")
+        elif code is not None:
+            raise BadRequest(f"question {n} ({q['header']}) doesn't ask for a code")
+        picked = len(choices) + (1 if other else 0) + (1 if code else 0)
         if picked == 0:
             raise BadRequest(f"question {n} ({q['header']}) has no answer")
         if not q["multiSelect"] and picked > 1:
             raise BadRequest(f"question {n} ({q['header']}) takes one answer")
         out.append({"header": q["header"], "question": q["question"], "choices": sorted(choices),
-                    "labels": [q["options"][i]["label"] for i in sorted(choices)], "other": other})
+                    "labels": [q["options"][i]["label"] for i in sorted(choices)], "other": other,
+                    **({"code": code} if q.get("code") else {})})
     return out
+
+
+def mask_codes(answers):
+    """The answers as every view but the agent's shows them: a given code masked."""
+    return [a | {"code": CODE_MASK} if a.get("code") else a for a in answers]
 
 
 def answer_text(ask_id, answers):
     """An answer's plain text, one line per question: what the agent reads in its inbox."""
     lines = [f"ANSWERS to ask #{ask_id}:"]
     for n, a in enumerate(answers, 1):
-        picked = a["labels"] + ([f"Other: {one_line(a['other'])}"] if a["other"] else [])
+        picked = a["labels"] + ([f"Other: {one_line(a['other'])}"] if a["other"] else []) \
+            + ([f"Code: {a['code']}"] if a.get("code") else [])
         lines.append(f"{n}. [{a['header']}] {one_line(a['question'])} → {'; '.join(picked)}")
     return "\n".join(lines)
 
@@ -1682,7 +1723,8 @@ async def inbox(request):
     loop = asyncio.get_running_loop()
     deadline = loop.time() + max(wait, 0)
     me = who(request)
-    found = desk.inbox(sender, me)
+    reveal = me.kind == "agent"  # a code answer in clear for the agent that asked, never for a person's view
+    found = desk.inbox(sender, me, reveal)
     if found or wait <= 0:
         return json_response(found)
     presence.waiting(me, +1)  # listening: online on the board while it waits
@@ -1694,7 +1736,7 @@ async def inbox(request):
                 await asyncio.wait_for(signal.wait(), deadline - loop.time())
             except TimeoutError:
                 break
-            found = desk.inbox(sender, me)
+            found = desk.inbox(sender, me, reveal)
     finally:
         presence.waiting(me, -1)
         # Not pushed here: the next wait follows at once, and the board's tick notices one that didn't
@@ -1794,14 +1836,15 @@ async def ask_status(request):
     ask_id = int(request.match_info["ask"])
     loop = asyncio.get_running_loop()
     deadline = loop.time() + max(wait, 0)
-    number, found = desk.answer_of(ask_id)
+    reveal = who(request).kind == "agent"
+    number, found = desk.answer_of(ask_id, reveal)
     while found is None and loop.time() < deadline:
         signal = hub.comment_signal
         try:
             await asyncio.wait_for(signal.wait(), deadline - loop.time())
         except TimeoutError:
             break
-        number, found = desk.answer_of(ask_id)
+        number, found = desk.answer_of(ask_id, reveal)
     return json_response({"ask": ask_id, "ticket": number, "answer": found})
 
 

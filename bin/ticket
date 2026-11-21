@@ -130,7 +130,8 @@ USAGE = """usage:
   ticket ask ID --json FILE|- [--wait [--timeout SECONDS]] [--from NAME]
                                                          ask the owner a question form on #ID (AskUserQuestion's
                                                          shape: 1-4 questions, 2-4 options each, the recommended
-                                                         option first with "(Recommended)"); prints the form's id.
+                                                         option first with "(Recommended)"; "code": true asks for
+                                                         a 6-digit authenticator code, 0-4 options); prints the form's id.
                                                          The answers come to your inbox like a comment; --wait
                                                          also waits for them (600 s unless --timeout) and prints them
   ticket update ID ["Title" ["Line" ...]] [--kind KIND] [--group NAME] [--from NAME]
@@ -572,10 +573,12 @@ def check_questions(body):
             fail(f"question {n} needs \"question\" and \"header\" (at most 12 characters)\n{ASK_EXAMPLE}", 2)
         if len(q["header"].strip()) > 12:
             fail(f"question {n}'s header {q['header']!r} is over 12 characters", 2)
-        options = q.get("options")
-        if not isinstance(options, list) or not 2 <= len(options) <= 4 or \
+        code = q.get("code") is True  # a 6-digit code from the owner's authenticator app; its options are optional
+        options = q.get("options", [] if code else None)
+        least = 0 if code else 2
+        if not isinstance(options, list) or not least <= len(options) <= 4 or \
                 not all(isinstance(o, dict) and isinstance(o.get("label"), str) for o in options):
-            fail(f"question {n} needs 2 to 4 \"options\", each with a \"label\" and a \"description\"", 2)
+            fail(f"question {n} needs {least} to 4 \"options\", each with a \"label\" and a \"description\"", 2)
 
 
 def print_answer(comment):

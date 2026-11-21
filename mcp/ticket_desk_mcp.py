@@ -293,6 +293,10 @@ def ask(id: int, questions: list[dict], from_name: str | None = None) -> str:
     none), answered on the desk, often on his phone. AskUserQuestion's shape: 1 to 4 questions, each
     {"question": "...", "header": "<=12 chars", "multiSelect": false, "options": [{"label": "...",
     "description": "..."}, ...2 to 4]}; the recommended option first, "(Recommended)" in its label.
+    A code question adds "code": true: one box for the 6-digit code from the owner's authenticator app (e.g. to
+    approve a deploy); it may be the only question, multiSelect false, and its options are optional (0 to 4, e.g.
+    [{"label": "Not now", "description": "..."}]). The answer carries "Code: 123456" for you only; the desk shows it
+    masked to everyone else. Never repeat the code on a ticket, reply or file.
     Returns the form id; the answers come to inbox() ("ANSWERED YOUR QUESTIONS ON TICKET #N"); then reply/ack."""
     sender = from_name or DEFAULT_FROM
     return run(["ask", str(id), "--json", "-", "--from", sender], sender,
