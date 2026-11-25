@@ -802,6 +802,12 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
     position: absolute; inset: 0; transform: none !important; overflow: auto; overscroll-behavior: contain;
     display: flex; align-items: flex-start; gap: 18px; padding: 14px 18px 90px;
   }
+  /* Its scrollbars always shown (not overlay ones that hide): the bottom one is the columns' slider, under the bars */
+  #desk.grid #plane::-webkit-scrollbar { width: 12px; height: 12px; }
+  #desk.grid #plane::-webkit-scrollbar-track { background: transparent; }
+  #desk.grid #plane::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+  #desk.grid #plane::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+  #desk.grid #plane::-webkit-scrollbar-corner { background: transparent; }
   .grid-col { flex: none; width: var(--ticket-width); display: flex; flex-direction: column; gap: 10px; }
   .col-head { margin: 0; display: flex; gap: 6px; align-items: baseline; font: 650 12px/1.3 var(--ui); color: var(--muted); letter-spacing: .03em; padding: 2px 4px; border-radius: 6px; }
   .grid-col[data-group]:not([data-group=""]) .col-head { cursor: grab; touch-action: none; user-select: none; }
@@ -3787,14 +3793,9 @@ $('#zoom-level').addEventListener('click', resetView);
 $('#zoom-reset').addEventListener('click', resetView);
 desk.addEventListener('wheel', e => {
   if (isPhone()) return;
-  if (layout === 'grid') {
-    // The grid: a tilt wheel and Shift+wheel scroll sideways by themselves; the plain wheel over the empty desk or a
-    // column's name scrolls the columns sideways too (over tickets it scrolls down)
-    if (e.ctrlKey || e.metaKey || e.shiftKey || e.deltaX || e.target.closest('.col-list > .ticket')) return;
-    e.preventDefault();
-    plane.scrollLeft += e.deltaMode ? e.deltaY * 40 : e.deltaY;
-    return;
-  }
+  // The grid scrolls as a page: the wheel up and down anywhere on it (#267); sideways by its scrollbar, Shift+wheel,
+  // a tilt wheel or dragging with the middle button
+  if (layout === 'grid') return;
   e.preventDefault();
   // A trackpad pinch arrives as ctrl + wheel.
   if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.1 : 0.0025)), e.clientX, e.clientY);
