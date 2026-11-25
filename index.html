@@ -706,6 +706,33 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .kind-OWNER { --kind: #7a5af8; --on-kind: #fff; }
 .kind-TRACK { --kind: #2b6cb0; --on-kind: #fff; }
 .ticket .paper { box-shadow: inset 5px 0 0 var(--kind, transparent); zoom: var(--text-zoom, 1); }
+/* Search (#270): one box in the bar; a number goes to its ticket, words filter and are marked; filters in a small window */
+#search-box { position: relative; display: flex; align-items: center; gap: 4px; flex: 0 1 320px; min-width: 180px; margin-inline-start: 8px; }
+#search-box .search-ic { position: absolute; inset-inline-start: 9px; width: 16px; height: 16px; display: block; color: var(--muted); pointer-events: none; }
+#search { flex: 1; min-width: 0; height: 32px; padding: 0 8px 0 30px; padding-inline: 30px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: 13px/1.4 var(--ui); }
+#search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#search::-webkit-search-cancel-button { display: none; }
+.bar button, .bar-select, .bar .link, .bar .brand { flex: none; white-space: nowrap; }
+#search-count { flex: none; font-size: 11px; color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#filter-btn { position: relative; display: inline-flex; align-items: center; gap: 5px; flex: none; }
+#filter-btn .ic { display: block; width: 15px; height: 15px; }
+#filter-btn .badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; line-height: 16px; text-align: center; }
+#filter-line { display: inline-flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 60px; max-width: 24vw; font-size: 12px; color: var(--muted); background: var(--panel); border-radius: 8px; padding-inline: 8px 2px; }
+#filter-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#filter-clear { border: 0; min-height: 26px; padding: 0 7px; font-size: 15px; line-height: 1; }
+#filters {
+  margin: 0; position: fixed; inset: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; width: 300px;
+  background: var(--raised); color: var(--text); box-shadow: 0 12px 30px rgba(0,0,0,.2); display: none; gap: 10px;
+}
+#filters:popover-open { display: grid; }
+#filters label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+#filters select, #filters input { width: 100%; min-height: 32px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: 13px/1.4 var(--ui); }
+#filters .f-range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+#filters { overflow: hidden; }
+#filters .f-actions { display: flex; justify-content: end; gap: 8px; }
+.ticket.search-miss, .grid-col.search-miss, .group-head.search-miss { display: none !important; }
+::highlight(search) { background-color: #ffe066; color: #1d1c19; }
+.ticket.search-hit .paper { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Text size and ticket width: a small window from the Aa button, kept per browser */
 .phone-only { display: none; }
 #look {
@@ -840,6 +867,13 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
 }
 @media (max-width: 700px) {
   .bar-select, .desktop-only { display: none !important; }
+  .bar .brand, #filter-line, #filter-btn .label { display: none; }
+  #search-box { flex: 1 1 auto; margin-inline-start: 0; min-width: 0; }
+  #search { height: 36px; font-size: 15px; }
+  #search-count { font-size: 10px; }
+  #filter-btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; border-color: transparent; }
+  #filter-btn .badge { position: absolute; top: 0; inset-inline-end: 0; }
+  #filters { inset: auto 8px calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)) 8px !important; width: auto; }
   .bar .look-btn.phone-only { display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0 2px; padding: 0; border-color: transparent; border-radius: 10px; background: transparent; font-size: 15px; }
   #look { inset: auto 8px calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)) 8px; width: auto; }
   #trash-list .ticket { opacity: 1; }
@@ -944,6 +978,13 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
 <header class="bar">
   <span class="brand">Ticket Desk</span>
   <span class="link" role="status" aria-live="polite"><span id="dot" title="Connecting"></span><span id="conn">CONNECTING</span></span>
+  <div id="search-box" role="search">
+    <svg class="ic search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+    <input type="search" id="search" placeholder="Search: #number or words" aria-label="Search tickets (/ or Ctrl+K)" title="A number goes to that ticket; words search titles and comments. / or Ctrl+K to search, Esc to clear" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <span id="search-count" aria-live="polite"></span>
+    <button type="button" id="filter-btn" popovertarget="filters" aria-label="Filters" title="Filter by kind, group, status, assignee or date"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></svg><span class="label">Filters</span><span class="badge" id="filter-badge" hidden></span></button>
+  </div>
+  <span id="filter-line" hidden><span id="filter-text"></span><button type="button" id="filter-clear" aria-label="Clear the search and filters" title="Clear the search and filters">×</button></span>
   <span class="spacer"></span>
   <label class="bar-select">Columns by <select class="group-by" aria-label="Desk columns by"></select></label>
   <button id="online-btn" type="button" aria-label="Who is online"><span class="online-dot" aria-hidden="true"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg><span class="label">Agents</span><span class="online-count"></span><span class="badge" id="join-badge" hidden></span></button>
@@ -1129,6 +1170,15 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
   <label class="desktop-only">Ticket width <input type="range" id="look-width" min="260" max="1900" step="10"><output id="look-width-out"></output></label>
   <button type="button" id="look-reset">Reset</button>
 </div>
+<div id="filters" popover aria-label="Filters">
+  <label>Kind <select id="f-kind"></select></label>
+  <label>Group <select id="f-group"></select></label>
+  <label>Status <select id="f-status"></select></label>
+  <label>Assigned to <select id="f-assignee"></select></label>
+  <label>Date <select id="f-date"><option value="created">Created</option><option value="active">Last comment</option></select></label>
+  <div class="f-range"><label>From <input type="date" id="f-from"></label><label>To <input type="date" id="f-to"></label></div>
+  <div class="f-actions"><button type="button" id="f-clear">Clear filters</button><button type="button" id="f-done" class="primary">Done</button></div>
+</div>
 <div id="drag-layer"></div>
 <div id="toast" role="status" aria-live="polite" popover="manual"><span class="toast-text"></span><button type="button" class="toast-action" hidden></button></div>
 
@@ -1141,6 +1191,10 @@ const tickets = new Map();
 const els = new Map();
 const printedLog = []; // ids that printed live on this page
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The search (#270): kept in the page's address, so a link or a reload keeps it
+const SEARCH_KEYS = { q: 'q', kind: 'kind', group: 'group', status: 'status', assignee: 'who', date: 'date', from: 'from', to: 'to' };
+const search = { q: '', kind: '', group: '', status: '', assignee: '', date: 'created', from: '', to: '', frame: 0, timer: 0, jumped: null };
+{ const u = new URLSearchParams(location.search); for (const [k, param] of Object.entries(SEARCH_KEYS)) if (u.get(param)) search[k] = u.get(param); }
 const phone = matchMedia('(max-width: 700px)');
 const isPhone = () => phone.matches;
 const store = {
@@ -2103,7 +2157,7 @@ function renameColumn(name) {
   $('#group-dialog').showModal();
   $('#group-name').select();
 }
-function arrangeAll() { arrange(tray); arrange(plane); arrange($('#trash-list')); }
+function arrangeAll() { arrange(tray); arrange(plane); arrange($('#trash-list')); scheduleSearch(); }
 function setTraySort(value, quiet) {
   traySort = TRAY_SORTS[value] ? value : 'printed';
   store.set('td-tray-sort', traySort);
@@ -2261,6 +2315,203 @@ $('#tidy').addEventListener('click', () => {
   Object.assign(view, { x: 0, y: 0 });
   drawView();
 });
+
+// ── Search (#270) ────────────────────────────────────────────────────
+// One box: a number goes straight to its ticket; words keep the tickets that have every word (title, lines,
+// comments), marked where they are. Filters (kind, group, status, assignee, a date range) narrow it further.
+// All in the page: it already holds every ticket, and a text is cut into lower case once per version of a ticket.
+const hay = new WeakMap();
+function haystack(t) {
+  let h = hay.get(t);
+  if (h === undefined) { h = [t.title, ...t.lines, ...t.comments.map(c => c.text || '')].join('\n').toLowerCase(); hay.set(t, h); }
+  return h;
+}
+const searchNumber = () => { const m = /^#?0*(\d+)$/.exec(search.q.trim()); return m ? Number(m[1]) : null; };
+const searchWords = () => (searchNumber() === null ? search.q.toLowerCase().split(/\s+/).filter(Boolean) : []);
+const filterCount = () => ['kind', 'group', 'status', 'assignee', 'from', 'to'].filter(k => search[k]).length;
+const dayStart = d => new Date(d + 'T00:00').getTime();
+function matches(t, words) {
+  if (search.kind && t.kind !== search.kind) return false;
+  if (search.group && (t.group || '~') !== search.group) return false;
+  if (search.status && status(t) !== search.status) return false;
+  if (search.assignee && (t.assignee?.id || '~') !== search.assignee) return false;
+  if (search.from || search.to) {
+    const at = search.date === 'active' ? lastActive(t) : Date.parse(t.createdAt);
+    if (search.from && at < dayStart(search.from)) return false;
+    if (search.to && at >= dayStart(search.to) + 864e5) return false;
+  }
+  if (words.length) { const h = haystack(t); if (!words.every(w => h.includes(w))) return false; }
+  return true;
+}
+function scheduleSearch() {
+  if (search.frame) return;
+  search.frame = requestAnimationFrame(() => { search.frame = 0; runSearch(); });
+}
+function runSearch() {
+  const words = searchWords(), filtering = words.length > 0 || filterCount() > 0;
+  let shown = 0, total = 0;
+  for (const [id, el] of els) {
+    const t = tickets.get(id);
+    if (!t) continue;
+    total++;
+    const hit = !filtering || matches(t, words);
+    if (hit) shown++;
+    if (el.classList.contains('search-miss') === hit) el.classList.toggle('search-miss', !hit);
+  }
+  // While searching, a column or heading with nothing found steps aside (your empty columns come back after)
+  for (const col of plane.querySelectorAll('.grid-col')) {
+    const miss = filtering && (col.classList.contains('new-col') || !col.querySelector('.col-list > .ticket:not(.search-miss)'));
+    if (col.classList.contains('search-miss') !== miss) col.classList.toggle('search-miss', miss);
+  }
+  for (const h of document.querySelectorAll('.group-head')) {
+    let any = false;
+    for (let n = h.nextElementSibling; n && !n.classList.contains('group-head'); n = n.nextElementSibling) if (n.classList.contains('ticket') && !n.classList.contains('search-miss')) { any = true; break; }
+    if (h.classList.contains('search-miss') !== (filtering && !any)) h.classList.toggle('search-miss', filtering && !any);
+  }
+  const n = searchNumber();
+  $('#search-count').textContent = n !== null ? (tickets.has(n) ? '' : 'not found') : filtering ? `${shown} of ${total}` : '';
+  markWords(words);
+  drawFilterLine();
+}
+function markWords(words) {
+  // The matches marked in place (the CSS highlight API: no change to the tickets' own text)
+  if (!window.CSS?.highlights) return;
+  if (!words.length) { CSS.highlights.delete('search'); return; }
+  const ranges = [];
+  for (const el of els.values()) {
+    if (el.classList.contains('search-miss')) continue;
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement.closest('textarea, .composer, .tools, script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const text = node.data.toLowerCase();
+      if (text.length !== node.data.length) continue; // a letter that changes length in lower case: left unmarked
+      for (const w of words) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + w.length)) {
+        const r = new Range(); r.setStart(node, i); r.setEnd(node, i + w.length); ranges.push(r);
+      }
+    }
+  }
+  CSS.highlights.set('search', new Highlight(...ranges));
+}
+const FILTER_NAMES = { kind: 'Kind', group: 'Group', status: 'Status', assignee: 'Assigned to' };
+function filterLabel(key, value) {
+  switch (key) {
+    case 'kind': return KIND_NAMES[value] || value;
+    case 'group': return value === '~' ? 'No group' : value;
+    case 'status': return STATUSES[value] || value;
+    case 'assignee': return value === '~' ? 'Nobody' : (value.split(/:(.*)/s)[1] || value);
+    default: return value;
+  }
+}
+function drawFilterLine() {
+  const parts = [];
+  if (search.q.trim()) parts.push(`“${search.q.trim()}”`);
+  for (const k of ['kind', 'group', 'status', 'assignee']) if (search[k]) parts.push(`${FILTER_NAMES[k]}: ${filterLabel(k, search[k])}`);
+  if (search.from || search.to) parts.push(`${search.date === 'active' ? 'Last comment' : 'Created'} ${search.from || '…'} to ${search.to || '…'}`);
+  $('#filter-line').hidden = !parts.length;
+  $('#filter-text').textContent = parts.join(' · ');
+  $('#filter-line').title = parts.join(' · ');
+  const n = filterCount();
+  $('#filter-badge').hidden = !n;
+  $('#filter-badge').textContent = String(n);
+}
+function saveSearch() {
+  const u = new URLSearchParams(location.search);
+  for (const [k, param] of Object.entries(SEARCH_KEYS)) {
+    const v = k === 'q' ? search.q.trim() : search[k];
+    if (v && !(k === 'date' && v === 'created')) u.set(param, v); else u.delete(param);
+  }
+  const qs = u.toString();
+  history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+}
+function setSearch(change) {
+  Object.assign(search, change);
+  saveSearch();
+  runSearch();
+  const n = searchNumber();
+  clearTimeout(search.timer);
+  if (n === null) { search.jumped = null; return; }
+  search.timer = setTimeout(() => goToNumber(n, false), 350); // typing a number: to it once you pause
+}
+function goToNumber(n, open) {
+  // A ticket by its number: in sight and flashed (the trash opens to show it); Enter opens it
+  const t = tickets.get(n), el = els.get(n);
+  if (!t || !el) return false;
+  if (search.jumped === n && !open) return true;
+  search.jumped = n;
+  if (open) { showTicket(n); $('#search').blur(); return true; }
+  if (isPhone()) showTab(t.state);
+  else if (t.state === 'trash') $('#trash-panel').classList.add('open');
+  if (!isPhone() && t.state === 'desk' && layout === 'canvas') {
+    const r = desk.getBoundingClientRect();
+    view.x = r.width / 2 - (t.x + el.offsetWidth / 2) * view.scale;
+    view.y = 80 - t.y * view.scale;
+    drawView();
+  } else el.scrollIntoView({ block: 'center', inline: 'center', behavior: calm ? 'auto' : 'smooth' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  for (const other of document.querySelectorAll('.ticket.search-hit')) other.classList.remove('search-hit');
+  el.classList.add('search-hit');
+  setTimeout(() => el.classList.remove('search-hit'), 2500);
+  return true;
+}
+function clearSearch() {
+  setSearch({ q: '', kind: '', group: '', status: '', assignee: '', date: 'created', from: '', to: '' });
+  $('#search').value = '';
+  fillFilters();
+}
+function fillFilters() {
+  // The choices from the tickets there are now; a value kept from a link stays even when nothing has it
+  const all = [...tickets.values()];
+  const opts = (sel, pairs, value) => {
+    sel.replaceChildren(...[['', 'Any'], ...pairs].map(([v, label]) => { const o = mk('option', '', label); o.value = v; return o; }));
+    if (value && !pairs.some(([v]) => v === value)) { const o = mk('option', '', filterLabel(sel.dataset.key, value)); o.value = value; sel.append(o); }
+    sel.value = value;
+  };
+  $('#f-kind').dataset.key = 'kind'; $('#f-group').dataset.key = 'group'; $('#f-status').dataset.key = 'status'; $('#f-assignee').dataset.key = 'assignee';
+  opts($('#f-kind'), KIND_ORDER.filter(k => all.some(t => t.kind === k)).map(k => [k, KIND_NAMES[k]]), search.kind);
+  const groups = [...new Set(all.map(t => t.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  opts($('#f-group'), [...groups.map(g => [g, g]), ['~', 'No group']], search.group);
+  opts($('#f-status'), STATUS_ORDER.map(k => [k, STATUSES[k]]), search.status);
+  const who = new Map(all.filter(t => t.assignee).map(t => [t.assignee.id, t.assignee.name]));
+  opts($('#f-assignee'), [...[...who].sort((a, b) => a[1].localeCompare(b[1])), ['~', 'Nobody']], search.assignee);
+  $('#f-date').value = search.date;
+  $('#f-from').value = search.from;
+  $('#f-to').value = search.to;
+}
+$('#search').value = search.q;
+$('#search').addEventListener('input', e => setSearch({ q: e.target.value }));
+$('#search').addEventListener('keydown', e => {
+  e.stopPropagation();
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (search.q) { $('#search').value = ''; setSearch({ q: '' }); } else $('#search').blur();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const n = searchNumber();
+    if (n !== null) { clearTimeout(search.timer); search.jumped = null; goToNumber(n, true); return; }
+    const hits = [...els].filter(([id, el]) => tickets.has(id) && !el.classList.contains('search-miss'));
+    if (searchWords().length && hits.length === 1) { showTicket(hits[0][0]); $('#search').blur(); }
+  }
+});
+addEventListener('keydown', e => {
+  // / or Ctrl+K: to the search, unless you are writing somewhere
+  const writing = e.target.closest?.('input, textarea, select, [contenteditable="true"]');
+  if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); $('#search').focus(); $('#search').select(); }
+  else if (e.key === '/' && !writing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]')) { e.preventDefault(); $('#search').focus(); $('#search').select(); }
+});
+$('#filter-clear').addEventListener('click', clearSearch);
+$('#f-clear').addEventListener('click', () => { setSearch({ kind: '', group: '', status: '', assignee: '', date: 'created', from: '', to: '' }); fillFilters(); });
+$('#f-done').addEventListener('click', () => $('#filters').hidePopover());
+for (const [id, key] of [['#f-kind', 'kind'], ['#f-group', 'group'], ['#f-status', 'status'], ['#f-assignee', 'assignee'], ['#f-date', 'date'], ['#f-from', 'from'], ['#f-to', 'to']]) {
+  $(id).addEventListener('change', e => setSearch({ [key]: e.target.value }));
+}
+$('#filters').addEventListener('beforetoggle', e => {
+  if (e.newState !== 'open') return;
+  fillFilters();
+  if (isPhone()) return;
+  const r = $('#filter-btn').getBoundingClientRect(), box = $('#filters');
+  box.style.top = (r.bottom + 6) + 'px';
+  box.style.left = Math.max(8, Math.min(innerWidth - 308, r.left)) + 'px';
+});
+drawFilterLine();
 
 // ── A ticket's group ─────────────────────────────────────────────────
 let groupFor = null;
@@ -2692,6 +2943,7 @@ function takeBoard(m) {
   if (JSON.stringify(board.agents.map(a => a.working && [a.session, a.working.ticket])) !== before) {
     for (const [id, el] of els) { const t = tickets.get(id); if (t) drawStatus(el, t); }
     if (groupBy === 'status' || traySort === 'state') arrangeAll();
+    else if (search.status) scheduleSearch();
   }
 }
 function drawOnlineButton() {
