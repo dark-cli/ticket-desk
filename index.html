@@ -804,7 +804,10 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   }
   .grid-col { flex: none; width: var(--ticket-width); display: flex; flex-direction: column; gap: 10px; }
   .col-head { margin: 0; display: flex; gap: 6px; align-items: baseline; font: 650 12px/1.3 var(--ui); color: var(--muted); letter-spacing: .03em; padding: 2px 4px; border-radius: 6px; }
-  .grid-col[data-group]:not([data-group=""]) .col-head { cursor: text; }
+  .grid-col[data-group]:not([data-group=""]) .col-head { cursor: grab; touch-action: none; user-select: none; }
+  #desk.col-moving, #desk.col-moving .col-head { cursor: grabbing !important; }
+  .grid-col.col-lifted { opacity: .4; }
+  .col-drop-mark { flex: none; align-self: stretch; width: 4px; min-height: 160px; border-radius: 2px; background: var(--accent); margin-inline: -11px; }
   .grid-col[data-group]:not([data-group=""]) .col-head:hover { background: var(--panel); }
   .col-head .count { font-weight: 400; }
   .col-list { display: flex; flex-direction: column; gap: 16px; min-height: 120px; padding-bottom: 20px; }
@@ -1903,13 +1906,14 @@ function gridColumn(key, name) {
     col.dataset.key = key;
     const head = mk('h3', 'col-head');
     head.append(autoDir(mk('span', 'col-name')), mk('span', 'count'));
-    head.addEventListener('click', () => { if (groupBy === 'group' && col.dataset.group) renameColumn(col.dataset.group); });
+    head.addEventListener('click', () => { if (Date.now() - colDraggedAt < 300) return; if (groupBy === 'group' && col.dataset.group) renameColumn(col.dataset.group); });
+    head.addEventListener('pointerdown', e => beginColumnDrag(e, col));
     col.append(head, mk('div', 'col-list'));
     gridCols.set(key, col);
   }
   col.querySelector('.col-name').textContent = name;
   col.dataset.group = groupBy === 'group' && key !== '~' ? name : '';
-  col.querySelector('.col-head').title = col.dataset.group ? 'Click to rename this column (its group)' : '';
+  col.querySelector('.col-head').title = col.dataset.group ? 'Drag to move this column, click to rename it (its group)' : '';
   return col;
 }
 function arrangeColumns(list) {
@@ -1998,6 +2002,71 @@ function dropInGrid(t, target) {
     else if (v.pos !== i + 1) move(v, { pos: i + 1 });
   });
   settle(id);
+}
+// Moving a column (Manual columns): drag its name left or right; a line shows where it lands; No group stays last
+const colDropMark = mk('div', 'col-drop-mark');
+let colDraggedAt = 0;
+function columnTarget(ev, dragged) {
+  // The slot among the movable columns nearest the pointer across, in reading order (right to left too)
+  const cols = [...plane.querySelectorAll('.grid-col')].filter(c => c.dataset.group && c !== dragged);
+  const rtl = getComputedStyle(plane).direction === 'rtl';
+  let index = cols.findIndex(c => { const r = c.getBoundingClientRect(), mid = r.left + r.width / 2; return rtl ? ev.clientX > mid : ev.clientX < mid; });
+  if (index < 0) index = cols.length;
+  return { cols, index };
+}
+function beginColumnDrag(e, col) {
+  if (!gridMode() || groupBy !== 'group' || !col.dataset.group || e.button !== 0) return;
+  const head = col.querySelector('.col-head');
+  const start = { x: e.clientX, y: e.clientY };
+  let moved = false, target = null, scroller = 0, last = e;
+  head.setPointerCapture(e.pointerId);
+  const edgeScroll = () => {
+    // Near the desk's edge the columns scroll by themselves, so a column can go past what is shown
+    const r = desk.getBoundingClientRect(), m = 48;
+    const step = last.clientX < r.left + m ? -14 : last.clientX > r.right - m ? 14 : 0;
+    if (step) { plane.scrollLeft += step; show(); }
+    scroller = requestAnimationFrame(edgeScroll);
+  };
+  const show = () => {
+    target = columnTarget(last, col);
+    const ref = target.cols[target.index] || plane.querySelector(':scope > .grid-col[data-key="~"]');
+    if (colDropMark.parentElement !== plane || colDropMark.nextElementSibling !== ref) plane.insertBefore(colDropMark, ref);
+  };
+  const onMove = ev => {
+    last = ev;
+    if (!moved) {
+      if (Math.abs(ev.clientX - start.x) < 6 && Math.abs(ev.clientY - start.y) < 6) return;
+      moved = true;
+      col.classList.add('col-lifted');
+      desk.classList.add('col-moving');
+      play('pick');
+      scroller = requestAnimationFrame(edgeScroll);
+    }
+    ev.preventDefault();
+    show();
+  };
+  const finish = ev => {
+    head.removeEventListener('pointermove', onMove);
+    head.removeEventListener('pointerup', finish);
+    head.removeEventListener('pointercancel', finish);
+    cancelAnimationFrame(scroller);
+    if (!moved) return;
+    colDraggedAt = Date.now(); // the click after a drag is not a rename
+    col.classList.remove('col-lifted');
+    desk.classList.remove('col-moving');
+    colDropMark.remove();
+    if (ev.type !== 'pointerup' || !target) { arrangeAll(); return; }
+    const names = target.cols.map(c => c.dataset.group);
+    names.splice(target.index, 0, col.dataset.group);
+    const shown = [...plane.querySelectorAll('.grid-col')].map(c => c.dataset.group).filter(Boolean);
+    const changed = names.some((n, i) => n !== shown[i]);
+    setColOrder([...names, ...colOrder()]); // the shown columns in their new order, then any kept names
+    play(changed ? 'tick' : 'land');
+    arrangeAll();
+  };
+  head.addEventListener('pointermove', onMove);
+  head.addEventListener('pointerup', finish);
+  head.addEventListener('pointercancel', finish);
 }
 let renaming = null;
 function renameColumn(name) {
