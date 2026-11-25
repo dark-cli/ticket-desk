@@ -818,6 +818,9 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   .col-head .count { font-weight: 400; }
   .col-list { display: flex; flex-direction: column; gap: 16px; min-height: 120px; padding-bottom: 20px; }
   .new-col { opacity: .75; }
+  .empty-col .col-list { min-height: 200px; border: 2px dashed var(--line); border-radius: 12px; padding: 0; }
+  .col-empty { margin-top: -190px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .col-empty .col-hint { margin: 0; }
   .new-col .col-list { min-height: 200px; border: 2px dashed var(--line); border-radius: 12px; padding: 0; }
   .col-hint { margin: -190px 16px 0; color: var(--muted); font-size: 12px; text-align: center; pointer-events: none; }
   .drop-mark { height: 4px; border-radius: 2px; background: var(--accent); margin: -10px 0; }
@@ -1931,14 +1934,30 @@ function arrangeColumns(list) {
     if (!byKey.has(key)) byKey.set(key, { name, items: [] });
     byKey.get(key).items.push({ el, t });
   }
+  // Manual: your columns stay where they are when they hold no ticket (#267), until you remove them
+  if (groupBy === 'group') for (const name of colOrder()) { const key = '0' + name.toLowerCase(); if (!byKey.has(key)) byKey.set(key, { name, items: [] }); }
   // Manual: the columns in the order you made them (kept on this browser), new groups after them; No group last
   const order = groupBy === 'group' ? colOrder() : [];
   const at = key => { const i = order.indexOf(byKey.get(key).name); return key === '~' ? 1e6 : i < 0 ? 1e5 : i; };
   const keys = [...byKey.keys()].sort((a, b) => at(a) - at(b) || byCode(a, b));
+  if (groupBy === 'group') { // every column shown is kept, so it stays when it empties
+    const missing = keys.filter(k => k !== '~' && !order.includes(byKey.get(k).name)).map(k => byKey.get(k).name);
+    if (missing.length) setColOrder([...order, ...missing]);
+  }
   const want = keys.map(key => {
     const { name, items } = byKey.get(key);
     const col = gridColumn(key, name);
     col.querySelector('.count').textContent = String(items.length);
+    const empty = groupBy === 'group' && key !== '~' && !items.length;
+    col.classList.toggle('empty-col', empty);
+    if (empty && !col.querySelector('.col-empty')) {
+      const note = mk('div', 'col-empty');
+      const remove = mk('button', '', 'Remove column');
+      remove.type = 'button';
+      remove.addEventListener('click', () => { setColOrder(colOrder().filter(n => n !== col.dataset.group)); play('tick'); arrangeAll(); });
+      note.append(mk('p', 'col-hint', 'No tickets. Drop one here, or'), remove);
+      col.append(note);
+    } else if (!empty) col.querySelector('.col-empty')?.remove();
     items.sort((a, b) => orderIn(a.t) - orderIn(b.t));
     const box = col.querySelector('.col-list');
     items.forEach(({ el }, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
@@ -4461,6 +4480,13 @@ function reconcile(list, missed) {
     if (toPrint.has(t.id)) { if (!mine(t)) announce(null, t); queuePrint(t); }
     else if (!old || JSON.stringify(old) !== JSON.stringify(t)) apply(t);
     markSeen(t.id);
+  }
+  if (!hasLoaded && !store.get('td-col-kept')) {
+    // Once, when empty columns started to stay (#267): forget the old names no desk column shows now
+    const live = new Set(list.filter(t => t.state === 'desk' && t.group).map(t => t.group));
+    setColOrder(colOrder().filter(n => live.has(n)));
+    store.set('td-col-kept', '1');
+    arrangeAll();
   }
   hasLoaded = true;
   drawCounts();
