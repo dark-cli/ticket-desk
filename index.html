@@ -749,6 +749,37 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 .ticket.search-miss, .grid-col.search-miss, .group-head.search-miss { display: none !important; }
 ::highlight(search) { background-color: #ffe066; color: #1d1c19; }
 .ticket.search-hit .paper { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Mentions (#273): a bell in the bar with the unread count, and the list it opens */
+#bell-btn { position: relative; display: grid; place-items: center; width: 34px; min-width: 34px; padding: 0; flex: none; }
+#bell-btn[hidden] { display: none; }
+#bell-btn .ic { width: 18px; height: 18px; display: block; }
+#bell-btn .badge { position: absolute; inset-block-start: -5px; inset-inline-end: -5px; }
+#bell-btn.ring .ic { animation: bell-ring .6s ease-in-out; transform-origin: 50% 15%; }
+@keyframes bell-ring { 20% { transform: rotate(14deg); } 40% { transform: rotate(-11deg); } 60% { transform: rotate(7deg); } 80% { transform: rotate(-4deg); } }
+#notes {
+  margin: 0; position: fixed; inset: auto; padding: 0; border: 1px solid var(--line); border-radius: 12px; width: 380px; max-height: min(560px, calc(100vh - var(--bar) - 24px));
+  background: var(--raised); color: var(--text); box-shadow: 0 12px 30px rgba(0,0,0,.2); display: none; flex-direction: column; overflow: hidden;
+}
+#notes:popover-open { display: flex; }
+#notes .notes-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 14px; border-block-end: 1px solid var(--line); }
+#notes .notes-head strong { flex: 1; font-size: 14px; }
+#notes .notes-head button { min-height: 28px; padding: 0 8px; font-size: 12px; }
+#notes-sound[aria-pressed="false"] { color: var(--muted); }
+#notes-list { overflow-y: auto; overscroll-behavior: contain; }
+#notes-list .note { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 8px; width: 100%; padding: 9px 14px 9px 10px; border: 0; border-radius: 0; border-block-end: 1px solid var(--line);
+  background: transparent; color: var(--text); text-align: start; font: 13px/1.35 var(--ui); cursor: pointer; min-height: 0; }
+#notes-list .note:last-child { border-block-end: 0; }
+#notes-list .note:hover, #notes-list .note:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+#notes-list .note .dot { grid-row: 1 / span 3; width: 8px; height: 8px; margin-block-start: 5px; border-radius: 50%; background: var(--accent); }
+#notes-list .note.read .dot { visibility: hidden; }
+#notes-list .note .line1 { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+#notes-list .note .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#notes-list .note .when { margin-inline-start: auto; flex: none; color: var(--muted); font-size: 11px; }
+#notes-list .note .on { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#notes-list .note .on b { color: var(--text); font-weight: 600; }
+#notes-list .note .said { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+#notes-list .note:not(.read) .said { color: var(--text); }
+#notes-empty { margin: 0; padding: 18px 14px; color: var(--muted); font-size: 13px; }
 /* Text size and ticket width: a small window from the Aa button, kept per browser */
 .phone-only { display: none; }
 #look {
@@ -893,7 +924,12 @@ select { font: inherit; font-size: 13px; color: var(--text); background: var(--r
   #search-box { min-width: 0; }
   /* The phone's bar: the search gets the room, the icon buttons sit close (still 36 px each) */
   #search-count { display: none; }
-  body .bar :is(#theme-btn, #sound-btn, #settings-btn, #online-btn, .look-btn.phone-only, #filter-btn) { margin: 0; width: 34px; min-width: 34px; }
+  body .bar :is(#theme-btn, #sound-btn, #settings-btn, #online-btn, .look-btn.phone-only, #filter-btn, #bell-btn) { margin: 0; width: 34px; min-width: 34px; }
+  .bar #bell-btn { height: 36px; min-height: 36px; border-color: transparent; border-radius: 10px; background: transparent; }
+  .bar #bell-btn .ic { width: 20px; height: 20px; }
+  .bar #bell-btn .badge { inset-block-start: 0; inset-inline-end: -2px; }
+  #notes { inset: calc(var(--bar) + 6px) 8px auto 8px !important; width: auto; max-height: calc(100vh - var(--bar) - var(--tabbar) - 24px); }
+  #notes-list .note { padding-block: 11px; }
   .bar { gap: 2px; }
   #filter-btn .badge { position: absolute; top: 0; inset-inline-end: 0; }
   #filters { inset: auto 8px calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)) 8px !important; width: auto; }
@@ -1010,6 +1046,7 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
   <span id="filter-line" hidden><span id="filter-text"></span><button type="button" id="filter-clear" aria-label="Clear the search and filters" title="Clear the search and filters">×</button></span>
   <span class="spacer"></span>
   <label class="bar-select"><span class="bar-select-label">Columns by</span> <select class="group-by" aria-label="Desk columns by"></select></label>
+  <button id="bell-btn" type="button" popovertarget="notes" aria-label="Mentions" title="Mentions of you" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5zM10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span class="badge" id="bell-badge" hidden></span></button>
   <button id="online-btn" type="button" aria-label="Who is online"><span class="online-dot" aria-hidden="true"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.6.6 2.7 2.2 3 5"/></svg><span class="label">Agents</span><span class="online-count"></span><span class="badge" id="join-badge" hidden></span></button>
   <button id="sound-hint" type="button" class="attention" hidden>Click to enable sound</button>
   <button id="sound-btn" type="button"><svg class="ic ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="ic ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5l5 5M22 9.5l-5 5"/></svg><span class="label"></span></button>
@@ -1194,6 +1231,11 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
   <label class="desktop-only">Ticket width <input type="range" id="look-width" min="260" max="1900" step="10"><output id="look-width-out"></output></label>
   <button type="button" id="look-reset">Reset</button>
 </div>
+<div id="notes" popover aria-label="Mentions">
+  <div class="notes-head"><strong>Mentions</strong><button type="button" id="notes-sound" aria-pressed="true"></button><button type="button" id="notes-all">Mark all read</button></div>
+  <div id="notes-list" role="list"></div>
+  <p id="notes-empty" hidden>No mentions yet. When someone writes @ and your name, it shows here.</p>
+</div>
 <div id="filters" popover aria-label="Filters">
   <label>Kind <select id="f-kind"></select></label>
   <label>Group <select id="f-group"></select></label>
@@ -1290,6 +1332,7 @@ const SOUNDS = {
   crumple: { fill: fillCrumple, seconds: 0.56, level: 0.17 },
   drop: { fill: fillDrop, seconds: 0.24, level: 0.15 },
   reply: { fill: fillReply, seconds: 0.62, level: 0.13 },
+  mention: { fill: fillMention, seconds: 0.5, level: 0.11 },
   send: { fill: fillSend, seconds: 0.16, level: 0.1 },
   unfold: { fill: fillFlick(1), seconds: 0.11, level: 0.07 },
   fold: { fill: fillFlick(-1), seconds: 0.1, level: 0.06 },
@@ -1459,6 +1502,17 @@ function fillReply(data, rate) {
     return env * (Math.sin(2 * Math.PI * hz * t) + 0.25 * Math.sin(2 * Math.PI * hz * 2 * t) + 0.08 * Math.sin(2 * Math.PI * hz * 3.01 * t));
   };
   for (let i = 0; i < n; i++) data[i] = (note(i, 0, 880) + 0.9 * note(i, 0.12, 1318.5)) * smooth((n - i) / (rate * 0.05));
+}
+function fillMention(data, rate) {
+  // Someone mentioned you (#273): two soft bell taps, lower and rounder than the reply's chime
+  const n = data.length;
+  const tap = (i, at, hz) => {
+    const t = i / rate - at;
+    if (t < 0) return 0;
+    const env = Math.min(1, t / 0.006) * Math.exp(-t / 0.11);
+    return env * (Math.sin(2 * Math.PI * hz * t) + 0.12 * Math.sin(2 * Math.PI * hz * 2.76 * t) * Math.exp(-t / 0.03));
+  };
+  for (let i = 0; i < n; i++) data[i] = (tap(i, 0, 784) + 0.8 * tap(i, 0.1, 1046.5)) * smooth((n - i) / (rate * 0.06));
 }
 function fillSend(data, rate) {
   // A short paper swish: what you wrote went out
@@ -2536,6 +2590,10 @@ $('#filters').addEventListener('beforetoggle', e => {
   box.style.left = Math.max(8, Math.min(innerWidth - 308, r.left)) + 'px';
 });
 drawFilterLine();
+// The phone's search box is narrow (the bell took some of it): a short placeholder there
+const placeSearch = () => { $('#search').placeholder = isPhone() ? 'Search' : 'Search: #number or words'; };
+phone.addEventListener('change', placeSearch);
+placeSearch();
 
 // ── Theme (#270): Auto (the system's) → Light → Dark, kept on this browser; set before the first paint in <head> ──
 const THEMES = { auto: 'Auto (follows the system)', light: 'Light', dark: 'Dark' };
@@ -2936,8 +2994,99 @@ async function loadPeople() {
     people = new Map(answer.people.map(p => [p.id, p]));
     myId = answer.me;
     for (const [id, el] of els) { const t = tickets.get(id); if (t) { drawThread(el, t); drawOpener(el, t); } }
+    $('#bell-btn').hidden = !myId;
+    loadNotes();
   } catch {}
 }
+// ── Mentions (#273): the bell in the bar, its unread count and its list; read marks are kept on the desk per
+// person (every device), the sound for a new one is muted per browser (td-mention-sound). Old ones make no sound.
+let notes = { items: [], unread: 0 }, notesKnown = null, notesLoading = null, notesAgain = false;
+let mentionSound = store.get('td-mention-sound') !== 'off';
+async function loadNotes() {
+  if (!myId) return;
+  if (notesLoading) { notesAgain = true; return; }
+  notesLoading = true;
+  try {
+    const answer = await api('GET', '/api/notifications');
+    const fresh = notesKnown ? answer.items.filter(n => !n.read && !notesKnown.has(n.id)) : [];
+    notesKnown = new Set([...(notesKnown || []), ...answer.items.map(n => n.id)]);
+    notes = answer;
+    drawNotes();
+    if (fresh.length) {
+      if (mentionSound) play('mention');
+      const bell = $('#bell-btn');
+      bell.classList.remove('ring'); void bell.offsetWidth; bell.classList.add('ring');
+    }
+  } catch {} finally {
+    notesLoading = false;
+    if (notesAgain) { notesAgain = false; loadNotes(); }
+  }
+}
+let notesTimer = 0;
+const loadNotesSoon = () => { clearTimeout(notesTimer); notesTimer = setTimeout(loadNotes, 150); };
+const mentionsMe = t => !!myId && (t.mentions || []).some(m => m.id === `person:${myId}`);
+function drawNotes() {
+  const n = notes.unread, badge = $('#bell-badge');
+  badge.hidden = !n;
+  badge.textContent = n > 99 ? '99+' : String(n);
+  const label = n ? `Mentions: ${n} unread` : 'Mentions: none unread';
+  $('#bell-btn').setAttribute('aria-label', label);
+  $('#bell-btn').title = label;
+  $('#notes-all').disabled = !n;
+  $('#notes-sound').textContent = mentionSound ? 'Sound: on' : 'Sound: off';
+  $('#notes-sound').setAttribute('aria-pressed', String(mentionSound));
+  $('#notes-sound').title = mentionSound ? 'A soft sound when someone mentions you. Click to mute it on this browser' : 'Muted on this browser. Click for a sound when someone mentions you';
+  $('#notes-empty').hidden = notes.items.length > 0;
+  $('#notes-list').replaceChildren(...notes.items.map(item => {
+    const b = mk('button', 'note' + (item.read ? ' read' : ''));
+    b.type = 'button';
+    b.setAttribute('role', 'listitem');
+    const who = item.by.kind === 'agent' ? item.by.name : (item.by.name || 'Someone').split(' ')[0];
+    const line1 = mk('span', 'line1');
+    const when = mk('span', 'when', ago(item.createdAt));
+    when.title = new Date(item.createdAt).toLocaleString('en-GB');
+    line1.append(autoDir(mk('span', 'who', `${who} mentioned you`)), when);
+    const on = mk('span', 'on', `on ${number(item.ticketId)} `);
+    on.append(autoDir(mk('b', '', item.title)));
+    if (item.trashed) on.append(' (in the trash)');
+    const said = autoDir(mk('span', 'said', item.excerpt));
+    b.append(mk('span', 'dot'), line1, on, said);
+    b.addEventListener('click', () => openNote(item));
+    return b;
+  }));
+}
+async function openNote(item) {
+  $('#notes').hidePopover();
+  if (!item.read) {
+    item.read = true;
+    notes.unread = Math.max(0, notes.unread - 1);
+    drawNotes();
+    api('POST', '/api/notifications/read', { ids: [item.id] }).then(r => { notes.unread = r.unread; drawNotes(); }).catch(() => {});
+  }
+  showTicket(item.ticketId);
+}
+$('#notes-all').addEventListener('click', async () => {
+  for (const item of notes.items) item.read = true;
+  notes.unread = 0;
+  drawNotes();
+  try { await api('POST', '/api/notifications/read', { all: true }); } catch {}
+  loadNotes();
+});
+$('#notes-sound').addEventListener('click', () => {
+  mentionSound = !mentionSound;
+  store.set('td-mention-sound', mentionSound ? 'on' : 'off');
+  drawNotes();
+  if (mentionSound) play('mention', { preview: true });
+});
+$('#notes').addEventListener('beforetoggle', e => {
+  if (e.newState !== 'open') return;
+  drawNotes(); // the times again ("2 min ago")
+  if (isPhone()) return;
+  const r = $('#bell-btn').getBoundingClientRect(), box = $('#notes');
+  box.style.top = (r.bottom + 6) + 'px';
+  box.style.left = Math.max(8, Math.min(innerWidth - 388, r.right - 380)) + 'px';
+});
+drawNotes();
 // ── Members: who may do what (roles), the agents, join requests, and the online board ──
 const ROLE_ORDER = ['read', 'reply', 'create', 'own', 'all'];
 let me = null, roleNames = {}, members = { people: [], agents: [], joins: [] };
@@ -3925,7 +4074,7 @@ function announce(old, t) {
   if (myId && forMe.length) {
     const c = forMe[forMe.length - 1];
     notify(`${c.author === 'agent' ? (c.agentName || 'An agent') : (c.name || 'Someone').split(' ')[0]} mentioned you on ${number(t.id)}`, c.text, `mention-${c.id}`);
-    play('reply');
+    // Its sound is the bell's (loadNotes), with its own mute
     const el = els.get(t.id);
     if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
     return;
@@ -4787,7 +4936,7 @@ let refreshing = false;
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
-  try { reconcile(await api('GET', '/api/tickets'), null); } catch {} finally { refreshing = false; }
+  try { reconcile(await api('GET', '/api/tickets'), null); loadNotes(); } catch {} finally { refreshing = false; }
 }
 let socket = null, backoff = 500, retry = null, lastHeard = 0;
 function setLive(live, why) {
@@ -4819,12 +4968,14 @@ function connect() {
     if (m.type === 'sync') {
       // The desk restarted with a new page: take it, unless you are writing something
       if (m.version && m.version !== PAGE_VERSION && PAGE_VERSION !== '__PAGE_' + 'VERSION__' && !writing()) { location.reload(); return; }
-      reconcile(m.tickets, m.missed); loadReads(); return; // (re)connected: catch up on what you read elsewhere
+      reconcile(m.tickets, m.missed); loadReads(); loadNotes(); return; // (re)connected: catch up on what you read elsewhere
     }
     if (m.type === 'read') { takeReads(m.seen, false); return; } // you read it on another device
+    if (m.type === 'notifications') { loadNotes(); return; } // mentions read on another device
     if (!hasLoaded) return; // the sync is about to bring it
     if (m.type === 'delete') { forget(m.id); return; }
     const old = tickets.get(m.ticket.id);
+    if (mentionsMe(m.ticket) && (!old || (old.mentions || []).length !== m.ticket.mentions.length)) loadNotesSoon();
     if (m.type === 'new' && !old) { if (!mine(m.ticket)) announce(null, m.ticket); queuePrint(m.ticket); return; } // your own: printed, no notice
     if (old) announce(old, m.ticket);
     apply(m.ticket);

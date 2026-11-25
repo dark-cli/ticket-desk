@@ -273,10 +273,14 @@ class Desk:
                                     ("comments", "kind", "TEXT"), ("comments", "data", "TEXT"), ("comments", "ask_id", "INTEGER"),
                                     # Accounts: a machine (ticket join) or a Claude Code session (ticket join-session)
                                     ("agents", "kind", "TEXT NOT NULL DEFAULT 'machine'"),
-                                    ("joins", "kind", "TEXT NOT NULL DEFAULT 'machine'")):
+                                    ("joins", "kind", "TEXT NOT NULL DEFAULT 'machine'"),
+                                    # Notifications (#273): when the mentioned person read it in their bell's list
+                                    ("mentions", "read_at", "TEXT")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+                if (table, column) == ("mentions", "read_at"):  # the bell starts clean: what came before counts as read
+                    self.db.execute("UPDATE mentions SET read_at = ?", (now(),))
         self.db.execute("UPDATE tickets SET kind = 'REPORT' WHERE kind = 'DONE'")  # the report's old name
         # One answer per ask, even if two pages submit at once
         self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS comments_one_answer ON comments(ask_id) WHERE ask_id IS NOT NULL")
@@ -737,6 +741,58 @@ class Desk:
             self.db.execute("INSERT OR IGNORE INTO reads_started (person) VALUES (?)", (key,))
         return {str(t): self.db.execute("SELECT seen FROM reads WHERE person = ? AND ticket_id = ?", (key, t)).fetchone()[0]
                 for _, t, _ in rows}
+
+    # ── Notifications (#273): a person's mentions, newest first, read or not, the same on every device ──
+    NOTIFICATIONS_SHOWN = 100
+
+    def notifications(self, person):
+        """{"items": [...], "unread": n}: the mentions of person:<id> by others, newest first (the last 100)."""
+        if not person:
+            return {"items": [], "unread": 0}
+        member = f"person:{person}"
+        where = "m.member = ? AND m.by != ? AND m.comment_id IS NOT NULL"  # never your own @ of yourself
+        unread = self.db.execute(f"SELECT COUNT(*) FROM mentions m WHERE {where} AND m.read_at IS NULL",
+                                 (member, member)).fetchone()[0]
+        rows = self.db.execute(
+            f"SELECT m.id, m.ticket_id, m.comment_id, m.by, m.created_at, m.read_at, t.title, t.kind, t.state,"
+            f" c.text, c.author, c.agent_id FROM mentions m JOIN tickets t ON t.id = m.ticket_id"
+            f" JOIN comments c ON c.id = m.comment_id WHERE {where} ORDER BY m.id DESC LIMIT ?",
+            (member, member, self.NOTIFICATIONS_SHOWN)).fetchall()
+        handles = [person] + ([people.get(person)["name"].split()[0]] if people.get(person) else [])
+        return {"items": [self._notification(r, handles) for r in rows], "unread": unread}
+
+    def _notification(self, r, handles):
+        kind, _, key = r["by"].partition(":")
+        if kind == "agent":
+            by = {"kind": "agent", "name": key or self._agent_name(r["agent_id"]) or "An agent"}
+        else:
+            writer = self._who(key or None)
+            by = {"kind": "person", "id": writer["person"], "name": writer["name"] or "Someone"}
+        return {"id": r["id"], "ticketId": r["ticket_id"], "commentId": r["comment_id"], "title": r["title"],
+                "ticketKind": r["kind"], "trashed": r["state"] == "trash", "by": by, "createdAt": r["created_at"],
+                "read": r["read_at"] is not None, "excerpt": excerpt(r["text"] or r["title"], handles)}
+
+    def mark_notifications(self, person, body):
+        """{"ids": [...]} or {"all": true}: read for this person. Answers the ids newly marked."""
+        if not person:
+            return []
+        member = f"person:{person}"
+        if body.get("all") is True:
+            ids = [r[0] for r in self.db.execute("SELECT id FROM mentions WHERE member = ? AND by != ? AND read_at IS NULL",
+                                                 (member, member))]
+        else:
+            ids = body.get("ids")
+            if not isinstance(ids, list) or len(ids) > 1000 or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+                raise BadRequest("ids must be a list of notification ids, or all: true")
+            if ids:
+                marks = ",".join("?" * len(ids))
+                ids = [r[0] for r in self.db.execute(
+                    f"SELECT id FROM mentions WHERE member = ? AND read_at IS NULL AND id IN ({marks})", (member, *ids))]
+        if ids:
+            marks = ",".join("?" * len(ids))
+            with self.db:
+                self.db.execute(f"UPDATE mentions SET read_at = ? WHERE id IN ({marks})", (now(), *ids))
+        return ids
 
     def set_agent_state(self, ticket_id, state, by):
         self.get(ticket_id)
@@ -1395,6 +1451,17 @@ def session_name(request):
     return raw[:60] if raw and not any(unicodedata.category(c)[0] == "C" for c in raw) else None
 
 
+def excerpt(text, handles, width=140):
+    """A short line of a comment for the notifications list: around the first @mention of the person, on one line."""
+    flat = " ".join(str(text).split())
+    if len(flat) <= width:
+        return flat
+    low = flat.lower()
+    at = min((i for i in (low.find("@" + h.lower()) for h in handles) if i >= 0), default=0)
+    start = max(0, min(at - width // 3, len(flat) - width))
+    return ("…" if start else "") + flat[start:start + width].strip() + ("…" if start + width < len(flat) else "")
+
+
 def person_who(person_id):
     person = people.get(person_id) if person_id else None
     if person is None:
@@ -2024,6 +2091,19 @@ async def post_reads(request):
     return json_response({"seen": seen})
 
 
+async def get_notifications(request):
+    return json_response(desk.notifications(request.get("person")))
+
+
+async def post_notifications(request):
+    """Mentions read: kept for the person; their other pages take it at once."""
+    person = request.get("person")
+    marked = desk.mark_notifications(person, await read_json(request))
+    if marked:
+        await hub.publish_to(person, {"type": "notifications"})
+    return json_response({"marked": marked, "unread": desk.notifications(person)["unread"]})
+
+
 async def members(request):
     """People and agents with their roles; the owner also sees the join requests waiting."""
     me = who(request)
@@ -2133,6 +2213,8 @@ def make_app():
         web.get("/api/members", members),
         web.get("/api/reads", get_reads),
         web.post("/api/reads", post_reads),
+        web.get("/api/notifications", get_notifications),
+        web.post("/api/notifications/read", post_notifications),
         web.post("/api/members/agents", add_agent),
         web.patch(r"/api/members/agents/{id:\d+}", change_agent),
         web.delete(r"/api/members/agents/{id:\d+}", remove_agent),
