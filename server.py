@@ -286,6 +286,24 @@ class Desk:
         self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS comments_one_answer ON comments(ask_id) WHERE ask_id IS NOT NULL")
         self.db.commit()
         self._migrate_accounts(path)
+        self._migrate_text_mentions()
+
+    def _migrate_text_mentions(self):
+        """Once: an @ of a person written in a comment's text before the desk read them there (agents wrote "@zuher"
+        without --mention) becomes their notification, read, at the comment's time."""
+        if self.db.execute("SELECT 1 FROM meta WHERE key = 'text-mentions-v1'").fetchone():
+            return
+        with self.db:
+            for c in self.db.execute("SELECT id, ticket_id, author, text, created_at, person, agent_id FROM comments"
+                                     " WHERE text LIKE '%@%'").fetchall():
+                by = (f"person:{c['person'] or ''}" if c["author"] == "owner"
+                      else f"agent:{self._agent_name(c['agent_id']) or ''}")
+                have = {r[0] for r in self.db.execute("SELECT member FROM mentions WHERE comment_id = ?", (c["id"],))}
+                for member in self.text_mentions(c["text"]):
+                    if member not in have and member != by:
+                        self.db.execute("INSERT INTO mentions (ticket_id, comment_id, member, by, created_at, read_at)"
+                                        " VALUES (?,?,?,?,?,?)", (c["ticket_id"], c["id"], member, by, c["created_at"], now()))
+            self.db.execute("INSERT INTO meta (key, value) VALUES ('text-mentions-v1', ?)", (now(),))
 
     def _migrate_accounts(self, path):
         """Once: every name agents used before accounts (--from senders, agent assignees, sessions on the board,
@@ -405,9 +423,26 @@ class Desk:
                 out.append(member)
         return out
 
-    def _add_mentions(self, ticket_id, comment_id, members, by):
-        """In the caller's transaction."""
+    MENTION_IN_TEXT = re.compile(r"(?<![\w@])@([A-Za-z][\w-]*)")
+
+    @classmethod
+    def text_mentions(cls, text):
+        """The people an @ in the text names, by their id or first name (as the page's @ list writes them):
+        person:<id>, each once. An agent's reply often says "@zuher" without listing the mention."""
+        found = []
+        for word in cls.MENTION_IN_TEXT.findall(str(text or "")):
+            word = word.lower()
+            person = people.get(word) or next((p for p in people.load() if p["name"].split()[0].lower() == word), None)
+            if person and f"person:{person['id']}" not in found:
+                found.append(f"person:{person['id']}")
+        return found
+
+    def _add_mentions(self, ticket_id, comment_id, members, by, text=None):
+        """In the caller's transaction. The people @-named in the text count too; never the writer."""
+        members = list(members) + [m for m in self.text_mentions(text) if m not in members]
         for m in members:
+            if m == by:
+                continue
             self.db.execute("INSERT INTO mentions (ticket_id, comment_id, member, by, created_at) VALUES (?,?,?,?,?)",
                             (ticket_id, comment_id, m, by, now()))
 
@@ -603,7 +638,7 @@ class Desk:
                 (cur.lastrowid, text, now(), person),
             )
             self._attach(uploads, cur.lastrowid, note.lastrowid)
-            self._add_mentions(cur.lastrowid, note.lastrowid, mentions, f"person:{person}" if person else "person:")
+            self._add_mentions(cur.lastrowid, note.lastrowid, mentions, f"person:{person}" if person else "person:", text)
         return self.get(cur.lastrowid)
 
     @staticmethod
@@ -711,7 +746,7 @@ class Desk:
                 (ticket_id, text, now(), person),
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
-            self._add_mentions(ticket_id, cur.lastrowid, mentions, f"person:{person}" if person else "person:")
+            self._add_mentions(ticket_id, cur.lastrowid, mentions, f"person:{person}" if person else "person:", text)
             # A person's word answers whatever the agent said of it ("needs you", "done"): it is theirs to act on again
             self.db.execute("UPDATE tickets SET agent_state = NULL WHERE id = ?", (ticket_id,))
         return self.get(ticket_id)
@@ -743,23 +778,27 @@ class Desk:
                 for _, t, _ in rows}
 
     # ── Notifications (#273): a person's mentions, newest first, read or not, the same on every device ──
-    NOTIFICATIONS_SHOWN = 100
+    NOTIFICATIONS_SHOWN = 50
 
     def notifications(self, person):
-        """{"items": [...], "unread": n}: the mentions of person:<id> by others, newest first (the last 100)."""
+        """{"items": [...], "unread": n, "total": n}: the mentions of person:<id> by others, newest first: every unread
+        one, then the latest read ones up to 50 in all; total counts them all."""
         if not person:
-            return {"items": [], "unread": 0}
+            return {"items": [], "unread": 0, "total": 0}
         member = f"person:{person}"
         where = "m.member = ? AND m.by != ? AND m.comment_id IS NOT NULL"  # never your own @ of yourself
-        unread = self.db.execute(f"SELECT COUNT(*) FROM mentions m WHERE {where} AND m.read_at IS NULL",
-                                 (member, member)).fetchone()[0]
+        unread, total = self.db.execute(f"SELECT COUNT(*) FILTER (WHERE m.read_at IS NULL), COUNT(*) FROM mentions m"
+                                        f" JOIN tickets t ON t.id = m.ticket_id JOIN comments c ON c.id = m.comment_id"
+                                        f" WHERE {where}", (member, member)).fetchone()
         rows = self.db.execute(
             f"SELECT m.id, m.ticket_id, m.comment_id, m.by, m.created_at, m.read_at, t.title, t.kind, t.state,"
             f" c.text, c.author, c.agent_id FROM mentions m JOIN tickets t ON t.id = m.ticket_id"
-            f" JOIN comments c ON c.id = m.comment_id WHERE {where} ORDER BY m.id DESC LIMIT ?",
-            (member, member, self.NOTIFICATIONS_SHOWN)).fetchall()
+            f" JOIN comments c ON c.id = m.comment_id WHERE {where} AND (m.read_at IS NULL OR m.id IN"
+            f" (SELECT m.id FROM mentions m WHERE {where} ORDER BY m.created_at DESC, m.id DESC LIMIT ?))"
+            f" ORDER BY m.created_at DESC, m.id DESC",
+            (member, member, member, member, self.NOTIFICATIONS_SHOWN)).fetchall()
         handles = [person] + ([people.get(person)["name"].split()[0]] if people.get(person) else [])
-        return {"items": [self._notification(r, handles) for r in rows], "unread": unread}
+        return {"items": [self._notification(r, handles) for r in rows], "unread": unread or 0, "total": total}
 
     def _notification(self, r, handles):
         kind, _, key = r["by"].partition(":")
@@ -880,7 +919,7 @@ class Desk:
             )
             self._attach(uploads, ticket_id, cur.lastrowid)
             by = who.session if who and who.kind == "agent" else ""
-            self._add_mentions(ticket_id, cur.lastrowid, [m for m in mentions if m != f"agent:{by}"], f"agent:{by}")
+            self._add_mentions(ticket_id, cur.lastrowid, mentions, f"agent:{by}", text)
         return self.get(ticket_id)
 
     # ── Question forms (#155): an agent asks (like AskUserQuestion), a person answers once from the page ──

@@ -765,10 +765,20 @@ dialog#lightbox[open] { animation: fade-in .16s ease-out; }
 #notes .notes-head strong { flex: 1; font-size: 14px; }
 #notes .notes-head button { min-height: 28px; padding: 0 8px; font-size: 12px; }
 #notes-sound[aria-pressed="false"] { color: var(--muted); }
-#notes-list { overflow-y: auto; overscroll-behavior: contain; }
+/* the list takes the rest of the box and scrolls (a flex child shrinks only with min-height: 0) */
+#notes-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#notes-list .note-row { position: relative; border-block-end: 1px solid var(--line); }
+#notes-list .note-row:last-child { border-block-end: 0; }
+#notes-list .note-row .note-mark { position: absolute; inset-block-end: 6px; inset-inline-end: 8px; min-height: 24px; padding: 0 8px; font-size: 11px; background: var(--raised); }
+#notes-list .note-row:not(:hover, :focus-within) .note-mark { opacity: 0; }
+@media (hover: none) { #notes-list .note-row .note-mark { opacity: 1 !important; } }
+#notes-foot { margin: 0; padding: 8px 14px; border-block-start: 1px solid var(--line); color: var(--muted); font-size: 12px; flex: none; }
+#notes-foot[hidden] { display: none; }
 #notes-list .note { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 8px; width: 100%; padding: 9px 14px 9px 10px; border: 0; border-radius: 0; border-block-end: 1px solid var(--line);
   background: transparent; color: var(--text); text-align: start; font: 13px/1.35 var(--ui); cursor: pointer; min-height: 0; }
-#notes-list .note:last-child { border-block-end: 0; }
+#notes-list .note { border-block-end: 0; }
+#notes-list .note:has(+ .note-mark) { padding-inline-end: 14px; padding-block-end: 22px; }
+#notes-list .note.read .who { font-weight: 500; color: var(--muted); }
 #notes-list .note:hover, #notes-list .note:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 #notes-list .note .dot { grid-row: 1 / span 3; width: 8px; height: 8px; margin-block-start: 5px; border-radius: 50%; background: var(--accent); }
 #notes-list .note.read .dot { visibility: hidden; }
@@ -1235,6 +1245,7 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
   <div class="notes-head"><strong>Mentions</strong><button type="button" id="notes-sound" aria-pressed="true"></button><button type="button" id="notes-all">Mark all read</button></div>
   <div id="notes-list" role="list"></div>
   <p id="notes-empty" hidden>No mentions yet. When someone writes @ and your name, it shows here.</p>
+  <p id="notes-foot" hidden></p>
 </div>
 <div id="filters" popover aria-label="Filters">
   <label>Kind <select id="f-kind"></select></label>
@@ -3037,10 +3048,15 @@ function drawNotes() {
   $('#notes-sound').setAttribute('aria-pressed', String(mentionSound));
   $('#notes-sound').title = mentionSound ? 'A soft sound when someone mentions you. Click to mute it on this browser' : 'Muted on this browser. Click for a sound when someone mentions you';
   $('#notes-empty').hidden = notes.items.length > 0;
+  const total = notes.total ?? notes.items.length, foot = $('#notes-foot');
+  foot.hidden = total <= notes.items.length;
+  foot.textContent = `The latest ${notes.items.length} of ${total} mentions. Older ones are on their tickets.`;
   $('#notes-list').replaceChildren(...notes.items.map(item => {
+    const row = mk('div', 'note-row');
+    row.setAttribute('role', 'listitem');
     const b = mk('button', 'note' + (item.read ? ' read' : ''));
     b.type = 'button';
-    b.setAttribute('role', 'listitem');
+    b.title = item.read ? 'Open the ticket' : 'Open the ticket (marks it read)';
     const who = item.by.kind === 'agent' ? item.by.name : (item.by.name || 'Someone').split(' ')[0];
     const line1 = mk('span', 'line1');
     const when = mk('span', 'when', ago(item.createdAt));
@@ -3052,26 +3068,38 @@ function drawNotes() {
     const said = autoDir(mk('span', 'said', item.excerpt));
     b.append(mk('span', 'dot'), line1, on, said);
     b.addEventListener('click', () => openNote(item));
-    return b;
+    row.append(b);
+    if (!item.read) {
+      const mark = mk('button', 'note-mark', 'Mark read');
+      mark.type = 'button';
+      mark.addEventListener('click', () => markNotes([item]));
+      row.append(mark);
+    }
+    return row;
   }));
+}
+// Read on the desk (every device of this person); the count drops at once and comes back from the server's answer
+async function markNotes(items, all = false) {
+  const fresh = items.filter(i => !i.read);
+  if (!all && !fresh.length) return;
+  for (const i of fresh) i.read = true;
+  notes.unread = all ? 0 : Math.max(0, notes.unread - fresh.length);
+  drawNotes();
+  try {
+    const r = await api('POST', '/api/notifications/read', all ? { all: true } : { ids: fresh.map(i => i.id) });
+    notes.unread = r.unread;
+    drawNotes();
+  } catch (e) {
+    toast('Could not mark read: ' + e.message);
+    loadNotes();
+  }
 }
 async function openNote(item) {
   $('#notes').hidePopover();
-  if (!item.read) {
-    item.read = true;
-    notes.unread = Math.max(0, notes.unread - 1);
-    drawNotes();
-    api('POST', '/api/notifications/read', { ids: [item.id] }).then(r => { notes.unread = r.unread; drawNotes(); }).catch(() => {});
-  }
+  markNotes([item]);
   showTicket(item.ticketId);
 }
-$('#notes-all').addEventListener('click', async () => {
-  for (const item of notes.items) item.read = true;
-  notes.unread = 0;
-  drawNotes();
-  try { await api('POST', '/api/notifications/read', { all: true }); } catch {}
-  loadNotes();
-});
+$('#notes-all').addEventListener('click', () => markNotes(notes.items, true));
 $('#notes-sound').addEventListener('click', () => {
   mentionSound = !mentionSound;
   store.set('td-mention-sound', mentionSound ? 'on' : 'off');

@@ -60,7 +60,7 @@ check("each has its time and is unread", all(i["createdAt"] and not i["read"] fo
 
 a = desk.notifications("ali")
 check("Ali has only his own: one", len(a["items"]) == 1 and a["items"][0]["by"]["id"] == "zuher", a)
-check("no person: nothing", desk.notifications(None) == {"items": [], "unread": 0})
+check("no person: nothing", desk.notifications(None) == {"items": [], "unread": 0, "total": 0})
 
 # 2. Read marks: per person, only one's own, kept on the desk
 marked = desk.mark_notifications("ali", {"ids": [oldest["id"]]})
@@ -85,18 +85,73 @@ desk.update(first, {"state": "trash"})
 check("trashed is said", next(i for i in desk.notifications("zuher")["items"] if i["ticketId"] == first)["trashed"])
 
 
-# 4. The page's API, as this PC (the owner, Ali)
+# 4. An @ written in the text counts, even when the writer listed no mentions (agents wrote "@zuher" without
+#    --mention, so the bell had only the few listed ones); by id or first name, never the writer's own
+before = desk.notifications("zuher")["total"]
+desk.reply(second, {"text": "Live, @zuher. And @Ali too."}, agent)
+z = desk.notifications("zuher")
+check("an agent's @zuher in the text is a notification", z["total"] == before + 1 and z["items"][0]["by"]["kind"] == "agent", z["total"])
+check("@Ali by first name too", desk.notifications("ali")["items"][0]["excerpt"] == "Live, @zuher. And @Ali too.")
+desk.comment(second, {"text": "@zuher, @zuher and mail zuher@example.com", "mentions": ["person:zuher"]}, person="ali")
+check("listed and written: once; an email is no mention", desk.notifications("zuher")["total"] == before + 2)
+
+# 5. More than a handful: every unread one, newest first, then the latest read ones up to 50; the total counts all
+desk.mark_notifications("zuher", {"all": True})
+for i in range(60):
+    desk.comment(first, {"text": f"@zuher number {i}"}, person="ali")
+z = desk.notifications("zuher")
+check("all 60 new ones, unread", z["unread"] == 60 and sum(not i["read"] for i in z["items"]) == 60, z["unread"])
+check("newest first", z["items"][0]["excerpt"] == "@zuher number 59" and z["items"][59]["excerpt"] == "@zuher number 0")
+check("the total counts the read ones too", z["total"] == before + 62, z["total"])
+desk.mark_notifications("zuher", {"all": True})
+z = desk.notifications("zuher")
+check("all read: the latest 50 shown, the total still counts all", len(z["items"]) == 50 and z["total"] == before + 62 and z["unread"] == 0)
+
+# 6. Old comments: the @s in their text become notifications once, already read, at the comment's time
+with desk.db:
+    old = desk.db.execute("INSERT INTO comments (ticket_id, author, text, created_at, person) VALUES (?,'owner',?,?,?)",
+                          (second, "an old @zuher note", "2026-01-01T00:00:00+00:00", "ali")).lastrowid
+    desk.db.execute("DELETE FROM meta WHERE key = 'text-mentions-v1'")
+total = desk.notifications("zuher")["total"]
+again = server.Desk(DATA / "desk.sqlite3")
+z = again.notifications("zuher")
+check("an old @ in the text is a notification, read", z["total"] == total + 1 and z["unread"] == 0, z["total"])
+again = server.Desk(DATA / "desk.sqlite3")
+check("only once", again.notifications("zuher")["total"] == total + 1)
+desk = server.desk = again
+
+
+# 7. The page's API, as this PC (the owner, Ali): one read, then all; it stays after a reload
+async def api_marks():
+    desk.mark_notifications("ali", {"all": True})
+    for i in range(3):
+        desk.comment(first, {"text": f"@ali look {i}"}, person="zuher")
+    client = TestClient(TestServer(server.make_app()))
+    await client.start_server()
+    server.LOCAL_HOSTS.add(f"127.0.0.1:{client.port}")
+    try:
+        body = await (await client.get("/api/notifications")).json()
+        check("three unread for Ali", body["unread"] == 3, body["unread"])
+        one = body["items"][0]["id"]
+        done = await (await client.post("/api/notifications/read", json={"ids": [one]})).json()
+        check("one marked: the count drops", done == {"marked": [one], "unread": 2}, done)
+        check("and stays on the desk (a reload, another device)", server.Desk(DATA / "desk.sqlite3").notifications("ali")["unread"] == 2)
+        done = await (await client.post("/api/notifications/read", json={"all": True})).json()
+        check("Mark all read: none left", done["unread"] == 0 and len(done["marked"]) == 2, done)
+        body = await (await client.get("/api/notifications")).json()
+        check("a reload shows them read", body["unread"] == 0 and all(i["read"] for i in body["items"]))
+    finally:
+        await client.close()
+
+asyncio.run(api_marks())
+
+
+# 8. The page's API: a bad body, and Mark all read with nothing left
 async def api():
     client = TestClient(TestServer(server.make_app()))
     await client.start_server()
     server.LOCAL_HOSTS.add(f"127.0.0.1:{client.port}")  # this PC, on the test server's port
     try:
-        r = await client.get("/api/notifications")
-        body = await r.json()
-        check("GET /api/notifications answers the owner's", r.status == 200 and body["unread"] == 1 and len(body["items"]) == 1, body)
-        r = await client.post("/api/notifications/read", json={"ids": [body["items"][0]["id"]]})
-        done = await r.json()
-        check("POST /api/notifications/read marks it", r.status == 200 and done == {"marked": [body["items"][0]["id"]], "unread": 0}, done)
         r = await client.post("/api/notifications/read", json={"ids": "x"})
         check("a bad body is a 400", r.status == 400, r.status)
         r = await client.post("/api/notifications/read", json={"all": True})
