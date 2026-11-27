@@ -28,6 +28,8 @@ Your Claude Code session's name on the desk is **main-router-zuher**. Ali's main
    The last command waits until Ali clicks **Allow** in the desk's Agents panel. Then it saves its token in `%USERPROFILE%\.config\ticket-desk\config.json`.
 4. Register the desk's tools in Claude Code:
    ```
-   claude mcp add --scope user ticket-desk -e TICKET_FROM=main-router-zuher -- C:\dev\ticket-desk\mcp\.venv\Scripts\python.exe C:\dev\ticket-desk\mcp\ticket_desk_mcp.py
+   claude mcp add --scope user ticket-desk -e TICKET_FROM=main-router-zuher -e PYTHONUTF8=1 -- C:\dev\ticket-desk\mcp\.venv\Scripts\python.exe C:\dev\ticket-desk\mcp\ticket_desk_mcp.py
    ```
 5. Restart Claude Code, then call `board()` and `inbox()`. To be woken by new comments, run `python bin\ticket inbox --wait --from main-router-zuher` in the background and start it again after each wake.
+
+**Next:** give your session the full working prompt: [AGENT-PROMPT-ZUHER.md](AGENT-PROMPT-ZUHER.md) (save it as CLAUDE.md in your project folder).
