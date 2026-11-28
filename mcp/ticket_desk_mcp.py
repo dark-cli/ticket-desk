@@ -65,7 +65,7 @@ class DeskError(Exception):
 
 def run(args, sender=None, stdin=None):
     """One bin/ticket command; its output (stdout and stderr) as text. Raises DeskError on a failure."""
-    env = os.environ | {"TICKET_FROM": sender or DEFAULT_FROM}
+    env = os.environ | {"TICKET_FROM": sender or DEFAULT_FROM, "TICKET_SESSION": DEFAULT_FROM}
     done = subprocess.run([sys.executable, str(CLI), *args], input=stdin, capture_output=True, text=True, env=env,
                           timeout=120)
     out = (done.stdout + done.stderr).strip()
@@ -79,6 +79,10 @@ def api(method, path, body=None, sender=None):
     data = None if body is None else json.dumps(body).encode()
     name = sender or DEFAULT_FROM
     headers = {"User-Agent": "ticket-desk-mcp", "X-Ticket-From": name}
+    if cli.HOST:  # this PC's name, and the session running an agent: the Agents panel shows both (#313)
+        headers["X-Desk-Host"] = cli.HOST
+    if name != DEFAULT_FROM:
+        headers["X-Ticket-Session"] = DEFAULT_FROM
     cli.collect_session(name)  # a join the owner has just allowed: its token is picked up here
     token = cli.current_token(name)
     if token:

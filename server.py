@@ -149,6 +149,12 @@ CREATE TABLE IF NOT EXISTS mentions (  -- an @ in a comment: the account or pers
 );
 CREATE INDEX IF NOT EXISTS mentions_ticket ON mentions(ticket_id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- one-time migrations done
+CREATE TABLE IF NOT EXISTS labels (    -- the owner's names for a PC (host), a session or agent, or a person (#313, #314)
+  kind TEXT NOT NULL CHECK (kind IN ('host', 'session', 'person')),
+  key TEXT NOT NULL,               -- the PC's hostname, the session's --from name, the person's people.json id
+  label TEXT NOT NULL,
+  PRIMARY KEY (kind, key)
+);
 """
 
 
@@ -176,9 +182,10 @@ class Who:
     """Who is asking: a person (people.json, signed in or on this PC) or an agent (its token).
     `session` is an agent's --from name, for the online board."""
 
-    def __init__(self, kind, id, name, role, owner=False, session=None):
+    def __init__(self, kind, id, name, role, owner=False, session=None, host=None, parent=None):
         self.kind, self.id, self.name, self.role, self.owner = kind, id, name, role, owner
         self.session = session or name
+        self.host, self.parent = host, parent  # the PC it runs on and the session that runs it, when the client says
 
     @property
     def member(self):
@@ -275,7 +282,11 @@ class Desk:
                                     ("agents", "kind", "TEXT NOT NULL DEFAULT 'machine'"),
                                     ("joins", "kind", "TEXT NOT NULL DEFAULT 'machine'"),
                                     # Notifications (#273): when the mentioned person read it in their bell's list
-                                    ("mentions", "read_at", "TEXT")):
+                                    ("mentions", "read_at", "TEXT"),
+                                    # Which PC (#313): the hostname a client sends (X-Desk-Host), per session and
+                                    # per account; the session that runs an agent (X-Ticket-Session)
+                                    ("presence", "host", "TEXT"), ("presence", "parent", "TEXT"),
+                                    ("agents", "host", "TEXT")):
             names = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in names:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -1013,15 +1024,43 @@ class Desk:
         row = self.db.execute("SELECT * FROM agents WHERE token_hash = ? AND revoked = 0", (hash_secret(token),)).fetchone()
         return row
 
-    def touch_agent(self, agent_id):
-        self.db.execute("UPDATE agents SET last_seen = ? WHERE id = ?", (now(), agent_id))
+    def touch_agent(self, row, host=None):
+        """Last seen (written at most once a minute) and the PC it was last heard from, when it changes."""
+        if row["last_seen"] and row["last_seen"][:16] == now()[:16] and (not host or host == row["host"]):
+            return
+        self.db.execute("UPDATE agents SET last_seen = ?, host = COALESCE(?, host) WHERE id = ?", (now(), host, row["id"]))
         self.db.commit()
+
+    # ── Names the owner gives (#313, #314): a PC by its hostname, a session or agent, a person ──
+    def labels(self):
+        out = {"host": {}, "session": {}, "person": {}}
+        for r in self.db.execute("SELECT kind, key, label FROM labels"):
+            out[r["kind"]][r["key"]] = r["label"]
+        return out
+
+    def set_label(self, body):
+        kind = body.get("kind")
+        if kind not in ("host", "session", "person"):
+            raise BadRequest("kind must be host, session or person")
+        key = clean_text(body.get("key"), "key")
+        label = clean_text(body.get("label"), "label", empty_ok=True)
+        if len(key) > 60 or len(label) > 60 or any(unicodedata.category(c)[0] == "C" for c in key + label):
+            raise BadRequest("key and label must be at most 60 characters, with no control characters")
+        if kind == "person" and not people.get(key):
+            raise NotFound("no such person")
+        with self.db:
+            if label and label != key:
+                self.db.execute("INSERT INTO labels (kind, key, label) VALUES (?,?,?) "
+                                "ON CONFLICT(kind, key) DO UPDATE SET label = excluded.label", (kind, key, label))
+            else:  # empty (or the name itself): back to the real name
+                self.db.execute("DELETE FROM labels WHERE kind = ? AND key = ?", (kind, key))
+        return {"kind": kind, "key": key, "label": label if label != key else ""}
 
     @staticmethod
     def _agent(row):
         return {"id": row["id"], "name": row["name"], "role": row["role"], "machine": row["machine"],
                 "createdAt": row["created_at"], "lastSeen": row["last_seen"], "revoked": bool(row["revoked"]),
-                "joined": row["token_hash"] is not None, "kind": row["kind"]}
+                "joined": row["token_hash"] is not None, "kind": row["kind"], "host": row["host"]}
 
     def agents(self):
         return [self._agent(r) for r in self.db.execute("SELECT * FROM agents ORDER BY name")]
@@ -1238,6 +1277,7 @@ class Presence:
         for r in desk.db.execute("SELECT * FROM presence"):
             key = (r["agent"], r["session"])
             self.sessions[key] = {"agent": r["agent"], "session": r["session"], "last": r["last"],
+                                  "host": r["host"], "parent": r["parent"],
                                   "waiting": old.get(key, {}).get("waiting", 0),
                                   "working": json.loads(r["working"]) if r["working"] else None}
 
@@ -1247,24 +1287,32 @@ class Presence:
             return
         self.written[key] = entry["last"]
         with desk.db:
-            desk.db.execute("INSERT INTO presence (agent, session, last, working) VALUES (?,?,?,?) "
-                            "ON CONFLICT(agent, session) DO UPDATE SET last = excluded.last, working = excluded.working",
+            desk.db.execute("INSERT INTO presence (agent, session, last, working, host, parent) VALUES (?,?,?,?,?,?) "
+                            "ON CONFLICT(agent, session) DO UPDATE SET last = excluded.last, working = excluded.working, "
+                            "host = excluded.host, parent = excluded.parent",
                             (entry["agent"], entry["session"], entry["last"],
-                             json.dumps(entry["working"], ensure_ascii=False) if entry["working"] else None))
+                             json.dumps(entry["working"], ensure_ascii=False) if entry["working"] else None,
+                             entry["host"], entry["parent"]))
 
     def _get(self, who):
         key = (who.name, who.session)
         if key not in self.sessions:
-            self.sessions[key] = {"agent": who.name, "session": who.session, "last": 0.0, "waiting": 0, "working": None}
+            self.sessions[key] = {"agent": who.name, "session": who.session, "last": 0.0, "waiting": 0, "working": None,
+                                  "host": None, "parent": None}
         return self.sessions[key]
 
     def seen(self, who):
-        """Returns True when this session has just come online."""
+        """Returns True when this session has just come online (or moved to another PC, or another session runs it).
+        An older client sends no PC: the one last heard is kept."""
         entry = self._get(who)
         stamp = datetime.now(timezone.utc).timestamp()
         came = stamp - entry["last"] > ONLINE_SECONDS and not entry["waiting"]
+        moved = (who.host and who.host != entry["host"]) or (who.parent and who.parent != entry["parent"])
+        entry["host"] = who.host or entry["host"]
+        entry["parent"] = who.parent or entry["parent"]
         entry["last"] = stamp
-        self._save(entry, force=came)
+        self._save(entry, force=bool(came or moved))
+        return bool(came or moved)
         return came
 
     def waiting(self, who, delta):
@@ -1302,7 +1350,9 @@ class Presence:
                 continue
             agents.append({"agent": e["agent"], "session": e["session"], "online": bool(e["waiting"]) or age <= ONLINE_SECONDS,
                            "waiting": bool(e["waiting"]), "lastSeen": datetime.fromtimestamp(e["last"], timezone.utc).isoformat(timespec="seconds"),
-                           "working": e["working"]})
+                           "working": e["working"], "host": e["host"],
+                           # the session that runs it: told by the client, else the account it acts under
+                           "parent": e["parent"] or (e["agent"] if e["agent"] not in ("this PC", e["session"]) else None)})
         agents.sort(key=lambda a: (not a["online"], a["session"].lower()))
         online = sorted({p for p in hub.sockets.values() if p})
         return {"people": online, "agents": agents}
@@ -1484,10 +1534,20 @@ def through_tunnel(request):
     return request.host not in LOCAL_HOSTS or any(name in request.headers for name in TUNNEL_HEADERS)
 
 
+def header_name(request, header):
+    raw = request.headers.get(header, "").strip()
+    return raw[:60] if raw and not any(unicodedata.category(c)[0] == "C" for c in raw) else None
+
+
 def session_name(request):
     """An agent session's --from name, sent by the ticket command, for the online board."""
-    raw = request.headers.get("X-Ticket-From", "").strip()
-    return raw[:60] if raw and not any(unicodedata.category(c)[0] == "C" for c in raw) else None
+    return header_name(request, "X-Ticket-From")
+
+
+def client_place(request):
+    """Where an agent's call comes from (#313): its PC's hostname (X-Desk-Host) and the session that runs it
+    (X-Ticket-Session, when an agent acts under another name). Older clients send neither: None."""
+    return header_name(request, "X-Desk-Host"), header_name(request, "X-Ticket-Session")
 
 
 def excerpt(text, handles, width=140):
@@ -1525,12 +1585,12 @@ async def authorised(request):
         row = desk.agent_by_token(auth[7:].strip())
         if row is None:
             return False, "unknown or revoked token"
-        who = Who("agent", row["id"], row["name"], row["role"], session=session_name(request))
+        host, parent = client_place(request)
+        who = Who("agent", row["id"], row["name"], row["role"], session=session_name(request), host=host, parent=parent)
         request["who"], request["person"] = who, None
         if presence.seen(who) and hub:
             asyncio.get_running_loop().create_task(hub.push_presence())
-        if not row["last_seen"] or row["last_seen"][:16] != now()[:16]:
-            desk.touch_agent(row["id"])
+        desk.touch_agent(row, host)
         return True, None
     if agent_path and (request.path == AGENT_PREFIX + "join" or request.path.startswith(AGENT_PREFIX + "join/")):
         request["who"], request["person"] = None, None  # anyone may ask; the owner decides
@@ -1541,10 +1601,10 @@ async def authorised(request):
         if agent_path:  # the ticket command on this PC with no token, as before tokens
             name = session_name(request)
             state, row = desk.account_state(name) if name else ("unknown", None)
+            host, parent = client_place(request)
             if state == "allowed":  # a session account: its own tickets, its role
-                who = Who("agent", row["id"], row["name"], row["role"], session=name)
-                if not row["last_seen"] or row["last_seen"][:16] != now()[:16]:
-                    desk.touch_agent(row["id"])
+                who = Who("agent", row["id"], row["name"], row["role"], session=name, host=host, parent=parent)
+                desk.touch_agent(row, host)
             elif state in ("pending", "denied", "revoked"):
                 request["refusal"] = {
                     "pending": f"waiting for the owner to allow {name} (he answers in the desk's Agents panel)",
@@ -1554,7 +1614,7 @@ async def authorised(request):
                 request["who"] = Who("agent", None, name, "read", session=name)
                 return True, None
             else:
-                who = Who("agent", None, "this PC", "all", session=name or "this PC")
+                who = Who("agent", None, "this PC", "all", session=name or "this PC", host=host, parent=parent)
             if presence.seen(who) and hub:
                 asyncio.get_running_loop().create_task(hub.push_presence())
         else:
@@ -1872,7 +1932,13 @@ async def senders(request):
 
 async def people_list(request):
     """Names, avatars and who is looking: the page draws writers with them. Never the emails."""
-    return json_response({"people": await asyncio.to_thread(people.public), "me": request.get("person")})
+    renamed = desk.labels()["person"]
+    listed = await asyncio.to_thread(people.public)
+    for p in listed:  # the owner's name for a person (#314) is the name the page shows everywhere
+        if renamed.get(p["id"]):
+            p["realName"], p["name"] = p["name"], renamed[p["id"]]
+            p["initials"] = "".join(w[0] for w in p["name"].split()[:2]).upper() or p["initials"]
+    return json_response({"people": listed, "me": request.get("person")})
 
 
 async def change(request):
@@ -2108,8 +2174,9 @@ async def agent_state(request):
 
 async def online(request):
     board = presence.board()
-    names = {p["id"]: p["name"] for p in people.load()}
-    return json_response(board | {"names": names})
+    labels = desk.labels()
+    names = {p["id"]: labels["person"].get(p["id"]) or p["name"] for p in people.load()}
+    return json_response(board | {"names": names, "labels": labels})
 
 
 def need_owner(request):
@@ -2146,10 +2213,12 @@ async def post_notifications(request):
 async def members(request):
     """People and agents with their roles; the owner also sees the join requests waiting."""
     me = who(request)
+    labels = desk.labels()
     body = {"roles": ROLE_NAMES, "me": me.public(),
-            "people": [{"id": p["id"], "name": p["name"], "owner": bool(p.get("owner")), "role": desk.person_role(p)}
-                       for p in people.load()],
-            "agents": [a for a in desk.agents() if not a["revoked"] or me.owner]}
+            "people": [{"id": p["id"], "name": labels["person"].get(p["id"]) or p["name"], "realName": p["name"],
+                        "owner": bool(p.get("owner")), "role": desk.person_role(p)} for p in people.load()],
+            "agents": [a for a in desk.agents() if not a["revoked"] or me.owner],
+            "labels": labels}
     if me.owner:
         body["joins"] = desk.joins()
     return json_response(body)
@@ -2188,6 +2257,14 @@ async def change_agent(request):
     agent = desk.change_agent(int(request.match_info["id"]), await read_json(request))
     await hub.publish({"type": "members"})
     return json_response(agent)
+
+
+async def set_label(request):
+    """The owner names a PC, a session or agent, or a person (#313, #314); an empty label goes back to the real name."""
+    need_owner(request)
+    answer = desk.set_label(await read_json(request))
+    await hub.publish({"type": "members"})
+    return json_response(answer)
 
 
 async def change_person(request):
@@ -2258,6 +2335,7 @@ def make_app():
         web.patch(r"/api/members/agents/{id:\d+}", change_agent),
         web.delete(r"/api/members/agents/{id:\d+}", remove_agent),
         web.patch(r"/api/members/people/{id}", change_person),
+        web.patch("/api/members/labels", set_label),
         web.post(r"/api/members/joins/{id:\d+}", answer_join),
         web.get("/", index),
         web.get("/ws", socket),

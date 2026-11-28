@@ -47,6 +47,10 @@ ROLES = ("read", "reply", "create", "own", "all")
 # A desk on this machine is never reached through a proxy from the environment; a remote one may be.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({})) if IS_LOCAL else urllib.request.build_opener()
 SESSION = os.environ.get("TICKET_FROM")  # this session's --from name, sent along for the online board
+# The session that runs this command when it acts under another name (an agent's, set by the MCP server), and this
+# PC's name: the desk's Agents panel shows on which PC and under which session each agent works (#313)
+PARENT = os.environ.get("TICKET_SESSION")
+HOST = (os.environ.get("TICKET_DESK_HOST") or socket.gethostname() or "").strip()[:60]
 # A Claude Code session's own account (ticket join-session): one file per session name, mode 600, holding its join
 # request while the owner decides, then its token. A command run with that --from name (or TICKET_FROM) uses it.
 SESSIONS = Path(os.environ.get("TICKET_DESK_SESSIONS") or CONFIG.parent / "sessions")
@@ -171,6 +175,10 @@ def fail(message, code=1):
 
 def headers(extra=None):
     h = {"User-Agent": "ticket-cli"}
+    if HOST:
+        h["X-Desk-Host"] = HOST
+    if PARENT and PARENT != SESSION:
+        h["X-Ticket-Session"] = PARENT
     collect_session()
     token = current_token()
     if token:

@@ -125,11 +125,17 @@ body:not(.agents-open) #agents-resize { display: none; }
 .agents-joins span { flex: 1; min-width: 0; }
 .agents-joins button { min-height: 28px; font-size: 12px; padding: 3px 9px; }
 .agent-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 9px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-.agent-card .avatar { width: 26px; height: 26px; position: relative; overflow: visible; grid-row: span 3; }
+.agent-card .avatar { width: 26px; height: 26px; position: relative; overflow: visible; grid-row: span 4; }
 .agent-card .avatar .online-dot { position: absolute; inset-block-end: -1px; inset-inline-end: -1px; width: 9px; height: 9px; }
 .agent-card .agent-avatar svg { width: 16px; height: 11px; }
 .agent-name { font-weight: 650; overflow-wrap: anywhere; }
 .agent-seen { font-size: 12px; color: var(--muted); }
+.agent-place { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.label-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px 8px; align-items: center; padding: 5px 0; font-size: 12.5px; }
+.label-row .label-key { overflow-wrap: anywhere; }
+.label-row .label-key small { display: block; color: var(--muted); font-size: 11px; }
+.label-row input { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 13px/1.4 var(--ui); min-width: 0; }
+.label-row button { min-height: 30px; font-size: 12px; }
 .agent-work { font-size: 12.5px; overflow-wrap: anywhere; }
 .agent-work a { color: var(--accent); cursor: pointer; }
 .agent-work .note { color: var(--muted); }
@@ -1195,6 +1201,11 @@ dialog#menu.at-pointer::backdrop { background: transparent; }
     <section id="joins-box" hidden><h3>Asking to join</h3><div id="joins-list"></div></section>
     <section><h3>People</h3><div id="people-list"></div></section>
     <section><h3>Agents</h3><div id="agents-list"></div></section>
+    <section id="names-box" hidden>
+      <h3>Names</h3>
+      <p class="hint">What the desk calls each person, PC and session. Empty goes back to the real name.</p>
+      <div id="names-list"></div>
+    </section>
     <section id="add-agent-box" hidden>
       <h3>Add an agent</h3>
       <p class="hint">Agents on another machine ask to join themselves: <code id="join-cmd"></code>. You accept them above. Or add one here and give it the token.</p>
@@ -3119,6 +3130,20 @@ drawNotes();
 const ROLE_ORDER = ['read', 'reply', 'create', 'own', 'all'];
 let me = null, roleNames = {}, members = { people: [], agents: [], joins: [] };
 let board = { people: [], agents: [] };
+// The owner's names (#313, #314): a PC by its hostname, a session or agent by its --from name, a person by id
+let labels = { host: {}, session: {}, person: {} };
+const pcName = host => host ? labels.host[host] || host : '';
+const sessionLabel = name => labels.session[name] || (name === 'this PC' ? 'Unnamed ticket command' : name);
+// Where a session runs: "on max-pc · clinic-main" (its PC, then the session that runs it), or '' for older clients
+function placeOf(a) {
+  const parent = a.parent && a.parent !== a.session ? sessionLabel(a.parent) : '';
+  return [a.host ? 'on ' + pcName(a.host) : '', parent ? (a.host ? parent : 'run by ' + parent) : ''].filter(Boolean).join(' · ');
+}
+function placeOfAgent(name) {
+  const s = board.agents.filter(a => a.session === name).sort((x, y) => (y.lastSeen || '').localeCompare(x.lastSeen || ''))[0];
+  const account = members.agents.find(a => a.name === name);
+  return s ? placeOf(s) : account?.host ? 'on ' + pcName(account.host) : '';
+}
 const rank = role => ROLE_ORDER.indexOf(role);
 const canReply = () => !me || rank(me.role) >= rank('reply');
 const canCreate = () => !me || rank(me.role) >= rank('create');
@@ -3133,6 +3158,7 @@ async function loadMembers() {
     const answer = await api('GET', '/api/members');
     me = answer.me; roleNames = answer.roles;
     members = { people: answer.people, agents: answer.agents, joins: answer.joins || [] };
+    labels = answer.labels || labels;
   } catch { return; }
   // Someone asks to join: the owner hears it and sees it on the Online button
   const ids = members.joins.map(j => j.id);
@@ -3212,7 +3238,7 @@ function workLine(a) {
   const t = tickets.get(a.working.ticket);
   const link = mk('a', '', `#${a.working.ticket}${t ? ' ' + t.title : ''}`);
   link.addEventListener('click', () => showTicket(a.working.ticket));
-  line.append(`${a.agent === 'this PC' ? 'Working' : a.session + ' working'} on `, link, a.working.note ? ` (${a.working.note})` : '', ` · since ${fmtTime(a.working.since)}`);
+  line.append(`${a.agent === 'this PC' && a.session === 'this PC' ? 'Working' : sessionLabel(a.session) + ' working'} on `, link, a.working.note ? ` (${a.working.note})` : '', ` · since ${fmtTime(a.working.since)}`);
   return line;
 }
 function drawOnline() {
@@ -3275,19 +3301,51 @@ function drawOnline() {
     } else tools.append(mk('span', 'member-sub', agent ? roleNames[agent.role] || agent.role : 'On this PC'));
     const sub = mk('div', 'member-sub');
     const heard = sessions.reduce((best, s) => (!best || s.lastSeen > best ? s.lastSeen : best), agent?.lastSeen || null);
-    sub.append(mk('span', '', (live ? 'Online' : `Last seen ${ago(heard)}`) + (agent?.machine ? ` · ${agent.machine}` : '')
+    const place = sessions.map(placeOf).find(Boolean) || (agent?.host ? 'on ' + pcName(agent.host) : '');
+    sub.append(mk('span', '', (live ? 'Online' : `Last seen ${ago(heard)}`) + (agent?.machine ? ` · ${agent.machine}` : '') + (place ? ` · ${place}` : '')
       + (sessions.some(s => s.waiting) ? ' · listening for comments' : '')));
     const others = sessions.filter(s => s.session !== name && s.online && !s.working).map(s => s.session);
     if (others.length) sub.append(mk('span', '', 'Sessions: ' + others.join(', ')));
     for (const s of sessions) if (s.working) sub.append(workLine(s));
     if (!agent && name === 'this PC') sub.append(mk('span', '', 'A ticket command with no --from name'));
-    row.append(pic, autoDir(mk('span', 'member-name', name)), tools, sub);
+    row.append(pic, autoDir(mk('span', 'member-name', sessionLabel(name))), tools, sub);
     return row;
   }));
   if (!rows.length) $('#agents-list').replaceChildren(mk('p', 'hint', 'No agent has been heard from yet.'));
+  drawNames(owner);
   $('#add-agent-box').hidden = !owner;
   $('#join-cmd').textContent = `ticket join ${location.origin} --name NAME`;
   if (!$('#add-agent-role').options.length) $('#add-agent-role').replaceWith(Object.assign(roleSelect('own'), { id: 'add-agent-role' }));
+}
+// Names (#313, #314): the owner renames a person, a PC (by its hostname) or a session; the whole desk shows the name
+function drawNames(owner) {
+  $('#names-box').hidden = !owner;
+  const list = $('#names-list');
+  if (!owner || list.contains(document.activeElement)) return; // not while he types in it
+  const hosts = new Set([...board.agents.map(a => a.host), ...members.agents.map(a => a.host), ...Object.keys(labels.host)].filter(Boolean));
+  const sessions = new Set([...board.agents.flatMap(a => [a.session, a.parent]), ...Object.keys(labels.session)].filter(Boolean));
+  const row = (kind, key, real, what) => {
+    const el = mk('form', 'label-row');
+    const name = mk('span', 'label-key', real);
+    name.append(mk('small', '', what));
+    const input = mk('input');
+    Object.assign(input, { value: labels[kind][key] || '', placeholder: real, maxLength: 60, autocomplete: 'off' });
+    input.setAttribute('aria-label', `Name for ${real}`);
+    const save = mk('button', '', 'Save'); save.type = 'submit';
+    el.append(autoDir(name), input, save);
+    el.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await api('PATCH', '/api/members/labels', { kind, key, label: input.value.trim() });
+        input.blur(); toast(input.value.trim() ? `${real} is now ${input.value.trim()}` : `${real} has its own name again`);
+      } catch (err) { toast('Could not save: ' + err.message); }
+    });
+    return el;
+  };
+  list.replaceChildren(
+    ...members.people.map(p => row('person', p.id, p.realName || p.name, 'Person')),
+    ...[...hosts].sort().map(h => row('host', h, h, 'PC')),
+    ...[...sessions].sort((x, y) => x.localeCompare(y)).map(n => row('session', n, n, n === 'this PC' ? 'A ticket command with no --from name' : 'Session or agent')));
 }
 async function answerJoin(id, accept, role) {
   const j = members.joins.find(x => x.id === id);
@@ -3367,8 +3425,11 @@ function drawAgentsPanel() {
     const row = mk('div', 'agent-card' + (a.working ? ' working' : ''));
     const pic = memberPic({ kind: 'agent' });
     const dot = mk('span', 'online-dot'); dot.classList.toggle('off', !a.online); pic.append(dot);
-    const label = a.agent !== 'this PC' && a.agent !== a.session ? `${a.session} (${a.agent})` : a.session;
-    row.append(pic, autoDir(mk('span', 'agent-name', label)));
+    const name = autoDir(mk('span', 'agent-name', sessionLabel(a.session)));
+    if (sessionLabel(a.session) !== a.session) name.title = a.session;
+    row.append(pic, name);
+    const place = placeOf(a);
+    if (place) row.append(autoDir(mk('span', 'agent-place', place)));
     row.append(mk('span', 'agent-seen', a.waiting ? 'Online, listening for comments' : a.online ? 'Online' : `Last heard ${ago(a.lastSeen)}`));
     if (a.working) {
       const t = tickets.get(a.working.ticket);
@@ -3428,7 +3489,8 @@ function drawAgentsPanel() {
       const dot = mk('span', 'online-dot'); dot.classList.toggle('off', !live.get(a.name)); pic.append(dot);
       const what = a.kind === 'session' ? (a.joined ? 'session' : 'this PC') : 'machine';
       row.title = `${a.name}: ${a.kind === 'session' ? (a.joined ? 'a session with its own token' : 'a name used on this PC') : 'a machine'} · ${roleNames[a.role] || a.role}`;
-      row.append(pic, autoDir(mk('span', 'account-name', a.name)), mk('span', 'account-sub', live.get(a.name) ? 'online' : what));
+      if (a.host) row.title += ` · on ${pcName(a.host)}`;
+      row.append(pic, autoDir(mk('span', 'account-name', sessionLabel(a.name))), mk('span', 'account-sub', live.get(a.name) ? 'online' : what));
       return row;
     }));
     fold.addEventListener('toggle', () => { accountsOpen = fold.open; store.set('td-accounts', fold.open ? 'open' : 'closed'); });
@@ -3679,7 +3741,10 @@ function drawStub(el, t) {
   if (!t.assignee) { who?.remove(); } else {
     if (!who) { who = mk('span', 'assignee-tag'); meta.append(who); }
     who.replaceChildren(memberPic(t.assignee), autoDir(mk('span', '', t.assignee.id === me?.member ? 'You' : t.assignee.name.split(' ')[0])));
-    who.title = `Assigned to ${t.assignee.name}`;
+    if (t.assignee.kind === 'agent') {
+      const place = placeOfAgent(t.assignee.name);
+      who.title = `Assigned to ${sessionLabel(t.assignee.name)}${place ? ' · ' + place : ''}`;
+    } else who.title = `Assigned to ${people.get(t.assignee.id)?.name || t.assignee.name}`;
   }
   // Who is mentioned on it (each once), as @ chips with the tags
   meta.querySelector('.mention-tags')?.remove();
@@ -4996,7 +5061,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.type === 'ping') return;
     if (m.type === 'presence') { takeBoard(m); return; }
-    if (m.type === 'members') { loadMembers(); return; }
+    if (m.type === 'members') { loadMembers(); loadPeople(); return; }
     if (m.type === 'sync') {
       // The desk restarted with a new page: take it, unless you are writing something
       if (m.version && m.version !== PAGE_VERSION && PAGE_VERSION !== '__PAGE_' + 'VERSION__' && !writing()) { location.reload(); return; }
