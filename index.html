@@ -4797,6 +4797,10 @@ async function newDraft(saved = null) {
   const to = mk('input', 'draft-to');
   to.setAttribute('aria-label', 'To agent'); to.placeholder = 'to agent'; to.setAttribute('list', 'draft-senders'); to.autocomplete = 'off';
   to.value = store.get('td-last-to') || 'clinic-main';
+  // A datalist offers only the names matching what the field holds, so a filled field listed one agent (#312):
+  // empty it on focus to list every agent, and put the name back if nothing new is picked or typed.
+  to.addEventListener('focus', () => { to.dataset.was = to.value; to.placeholder = to.value || 'to agent'; to.value = ''; });
+  to.addEventListener('blur', () => { if (!to.value.trim()) to.value = to.dataset.was || ''; to.placeholder = 'to agent'; });
   const senders = mk('datalist'); senders.id = 'draft-senders';
   const discard = button('×', () => {
     if (draftEmpty() || discard.dataset.sure) { dropDraft(); return; }
